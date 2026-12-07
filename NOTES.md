@@ -26,3 +26,8 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   `[idle] tilt .. front .. bat ..` when stopped. Telemetry starts OFF after a reset: the app
   sends `t` if nothing arrives for 2.5 s (max every 5 s).
 - Only one program can hold the COM port: close the app before running bridge.py, and vice versa.
+
+## Status 2026-12-07 (end of day)
+- Both apps WORK with the robot: PC (COM7) and Android (Xiaomi phone, installed via adb; MIUI needs "Install via USB" on).
+- Layout v2: everything on one screen (state pill in header, 4-stat row, chart, one-line log on phones, STOP in the centre of the arrow pad, landscape = side by side). Arrow keys 76 px (user: keep them big).
+- Not on GitHub yet (asked, no answer). No PC installer built yet (`npm run dist:win` when wanted).
