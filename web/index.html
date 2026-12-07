@@ -8,7 +8,8 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="eye"></span><span class="eye"></span> Rabot</div>
+  <div class="brand"><span class="eye"></span><span class="eye"></span>Rabot</div>
+  <div id="tState" class="pill">—</div>
   <div class="conn">
     <span id="connDot" class="dot off"></span>
     <span id="connText">not connected</span>
@@ -18,38 +19,34 @@
 
 <main>
   <section class="tele">
-    <div class="card"><div class="lbl">State</div><div id="tState" class="val">—</div></div>
-    <div class="card"><div class="lbl">Tilt</div><div class="val"><span id="tTilt">—</span><small>°</small></div></div>
-    <div class="card"><div class="lbl">Speed</div><div class="val"><span id="tVel">—</span><small>rad/s</small></div></div>
-    <div class="card"><div class="lbl">Motors</div><div class="val"><span id="tOut">—</span><small>V</small></div></div>
-    <div class="card wide">
-      <div class="lbl">Front laser <span id="tFront" class="num">—</span></div>
-      <div class="bar"><div id="frontBar"></div></div>
-    </div>
-    <div class="card wide">
-      <div class="lbl">Battery <span id="tBat" class="num">—</span></div>
-      <div class="bar"><div id="batBar"></div></div>
+    <div class="stats">
+      <div class="card"><div class="lbl">Tilt</div><div class="val"><span id="tTilt">—</span><small>°</small></div></div>
+      <div class="card"><div class="lbl">Speed</div><div class="val"><span id="tVel">—</span><small>rad/s</small></div>
+        <div class="sub"><span id="tOut">—</span> V motors</div></div>
+      <div class="card"><div class="lbl">Front</div><div class="val" id="tFront">—</div>
+        <div class="bar"><div id="frontBar"></div></div></div>
+      <div class="card"><div class="lbl">Battery</div><div class="val" id="tBat">—</div>
+        <div class="bar"><div id="batBar"></div></div></div>
     </div>
     <div class="card chart"><div class="lbl">Tilt, last 10 s</div><canvas id="chart"></canvas></div>
+    <pre id="log"></pre>
   </section>
 
   <section class="controls">
     <div class="pad">
       <button class="hold up"    data-key="f" aria-label="forward">▲</button>
       <button class="hold left"  data-key="g" aria-label="left">◀</button>
+      <button id="stopBtn" class="stop" data-cmd="x">STOP</button>
       <button class="hold right" data-key="h" aria-label="right">▶</button>
       <button class="hold down"  data-key="v" aria-label="back">▼</button>
     </div>
     <div class="actions">
-      <button id="stopBtn" class="stop" data-cmd="x">STOP</button>
       <button class="go" data-cmd="r">Arm</button>
       <button data-cmd="c">Crouch</button>
       <button data-cmd="s">Stand</button>
       <button id="wanderBtn" data-cmd="w">Wander</button>
     </div>
   </section>
-
-  <section class="log"><div class="lbl">Log</div><pre id="log"></pre></section>
 </main>
 
 <div id="picker" class="modal hidden">

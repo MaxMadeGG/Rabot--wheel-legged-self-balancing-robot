@@ -12,7 +12,7 @@ app.disableHardwareAcceleration();
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1100, height: 760, minWidth: 380, minHeight: 600,
+    width: +process.env.RABOT_W || 1100, height: +process.env.RABOT_H || 760, minWidth: 320, minHeight: 360,
     backgroundColor: "#111418",
     title: "Rabot",
     autoHideMenuBar: true,
