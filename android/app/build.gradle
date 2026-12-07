@@ -1,0 +1,31 @@
+plugins {
+  id "com.android.application"
+}
+
+// Version comes from the desktop package.json so both apps match.
+def desktopPkg = new groovy.json.JsonSlurper().parse(file("../../package.json"))
+def appVersion = desktopPkg.version as String
+def (vMajor, vMinor, vPatch) = appVersion.tokenize(".").collect { it.replaceAll("[^0-9]", "") as int }
+
+android {
+  namespace "com.maxmadegg.rabot"
+  compileSdk 35
+
+  defaultConfig {
+    applicationId "com.maxmadegg.rabot"
+    minSdk 26
+    targetSdk 35
+    versionName appVersion
+    versionCode vMajor * 1000000 + vMinor * 10000 + vPatch
+  }
+
+  // The UI is the same web page as the PC app.
+  sourceSets {
+    main.assets.srcDirs += ["../../web"]
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
