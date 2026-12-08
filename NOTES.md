@@ -53,4 +53,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Fixed: "moves stopped" used to be read as "robot stopped" (regex now ^(fallen|stopped)).
 - Dev test without the robot: `RABOT_TEST=dev/drawtest.js RABOT_SHOT=out.png electron .` (simulated robot
   answers each leg; prints the commands sent). 2026-12-08: L + left curve -> go 92, turn 35, go 25, turn 36, go 25. OK.
-- APK rebuilt + installed on the phone. NOT yet tried with the real robot.
+- APK rebuilt + installed on the phone. REAL ROBOT TEST 2026-12-08: drove a drawn "L" correctly (user).
