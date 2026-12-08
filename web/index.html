@@ -24,11 +24,18 @@
       <div class="card"><div class="lbl">Speed</div><div class="val"><span id="tVel">—</span><small>rad/s</small></div>
         <div class="sub"><span id="tOut">—</span> V motors</div></div>
       <div class="card"><div class="lbl">Front</div><div class="val" id="tFront">—</div>
-        <div class="bar"><div id="frontBar"></div></div></div>
+        <div class="bar"><div id="frontBar"></div></div>
+        <div class="sub">up <span id="tUp">—</span></div></div>
       <div class="card"><div class="lbl">Battery</div><div class="val" id="tBat">—</div>
         <div class="bar"><div id="batBar"></div></div></div>
     </div>
-    <div class="card chart"><div class="lbl">Tilt, last 10 s</div><canvas id="chart"></canvas></div>
+    <div class="card chart">
+      <div class="charthead">
+        <div class="tabs"><button id="tabTilt" class="tab on">Tilt</button><button id="tabPath" class="tab">Path</button></div>
+        <div class="pos" id="tPos">x — y — · —°</div>
+      </div>
+      <canvas id="chart"></canvas>
+    </div>
     <pre id="log"></pre>
   </section>
 
@@ -45,6 +52,17 @@
       <button data-cmd="c">Crouch</button>
       <button data-cmd="s">Stand</button>
       <button id="wanderBtn" data-cmd="w">Wander</button>
+      <button id="duckBtn" class="on" data-cmd="u" title="crouch under tables (up laser)">Duck ON</button>
+    </div>
+    <div class="moves">
+      <label class="dist"><input id="mvDist" type="number" inputmode="numeric" value="40" min="5" max="300"><span>cm</span></label>
+      <button data-move="go" title="drive forward exactly">▲ Go</button>
+      <button data-move="back" title="drive back exactly">▼ Back</button>
+      <button data-move="zero" title="this spot = start (x 0, y 0)">⌖ Zero</button>
+      <button data-move="left" title="turn left 90°">⟲ 90°</button>
+      <button data-move="right" title="turn right 90°">⟳ 90°</button>
+      <button data-move="square" title="drive a square">◻ Square</button>
+      <button data-move="tri" title="drive a triangle">△ Triangle</button>
     </div>
   </section>
 </main>

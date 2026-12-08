@@ -145,8 +145,9 @@ onData = (text) => {
   if (buf.length > 4000) buf = "";
 };
 
+// value after a whole-word key ("x 12.3" must not match inside another word)
 const num = (line, key) => {
-  const m = line.match(new RegExp(key + "\\s+([-+]?\\d+(?:\\.\\d+)?)"));
+  const m = line.match(new RegExp("(?:^|\\s)" + key + "\\s+([-+]?\\d+(?:\\.\\d+)?)"));
   return m ? parseFloat(m[1]) : null;
 };
 
@@ -167,8 +168,12 @@ function handleLine(line) {
     }
     if (front !== null) showFront(front);
     if (bat !== null) showBat(bat);
+    const up = num(line, "up");
+    if (up !== null) $("tUp").textContent = up < 0 ? "clear" : (up / 10).toFixed(0) + " cm";
+    const x = num(line, "x"), y = num(line, "y"), hd = num(line, "hd");
+    if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
     if (isIdle && stateText === "balancing") setState("stopped");
-    else if (!isIdle && !/crouch|standing|battery/.test(stateText)) setState("balancing");
+    else if (!isIdle && !/crouch|standing|battery|moving/.test(stateText)) setState("balancing");
     return;
   }
   // events
@@ -177,6 +182,10 @@ function handleLine(line) {
   else if (/fallen|stopped|BATTERY EMPTY|encoder dead|MPU fail/.test(line)) { balancing = false; setState(/fallen/.test(line) ? "fallen" : "stopped"); setWander(false); }
   else if (/^wander ON/.test(line)) setWander(true);
   else if (/^wander off/.test(line)) setWander(false);
+  else if (/^(go |turn )/.test(line)) setState("moving…");
+  else if (/^moves (done|stopped)/.test(line)) setState(balancing ? "balancing" : "stopped");
+  else if (/^odo zeroed/.test(line)) path.length = 0;
+  else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
   else if (/^crouching\.\.\./.test(line)) setState("crouching…");
   else if (/^standing up/.test(line)) setState("standing up…");
   else if (/^(crouched|standing) /.test(line)) setState(balancing ? "balancing" : "stopped");
@@ -187,6 +196,20 @@ function handleLine(line) {
 let stateText = "—";
 function setState(s) { stateText = s; $("tState").textContent = s; }
 function setWander(on) { $("wanderBtn").classList.toggle("on", on); $("wanderBtn").textContent = on ? "Wander ON" : "Wander"; }
+// auto-duck starts ON after every robot reset; 'u' toggles and the robot answers "auto-duck on/off"
+function setDuck(on) { $("duckBtn").classList.toggle("on", on); $("duckBtn").textContent = on ? "Duck ON" : "Duck off"; }
+
+// ---------------------------------------------------------------- position (odometry)
+// telemetry "x <cm> y <cm> hd <deg>"; + heading = left turn. Path kept for the Path view.
+const path = [];                               // [x, y]
+let pose = null;
+function showPos(x, y, hd) {
+  pose = { x, y, hd };
+  $("tPos").textContent = `x ${x.toFixed(0)}  y ${y.toFixed(0)} cm · ${hd.toFixed(0)}°`;
+  const last = path[path.length - 1];
+  if (!last || Math.hypot(x - last[0], y - last[1]) > 1) path.push([x, y]);
+  if (path.length > 3000) path.shift();
+}
 
 function showFront(mm) {
   const el = $("frontBar");
@@ -216,11 +239,57 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- chart
 const cv = $("chart"), cx = cv.getContext("2d");
+let view = "tilt";
+function setView(v) {
+  view = v;
+  $("tabTilt").classList.toggle("on", v === "tilt");
+  $("tabPath").classList.toggle("on", v === "path");
+}
+$("tabTilt").onclick = () => setView("tilt");
+$("tabPath").onclick = () => setView("path");
+
+// Path: top-down track since the last Zero, robot = arrow. Start of the run is
+// "up" on screen (x forward), left turns go left. Grid every 50 cm.
+function drawPath(w, h) {
+  const pts = path.slice();
+  if (pose) pts.push([pose.x, pose.y]);
+  let minX = 0, maxX = 0, minY = 0, maxY = 0;
+  for (const [x, y] of pts) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+  const pad = 30;                                               // cm around the track
+  const spanX = Math.max(100, maxX - minX + 2 * pad), spanY = Math.max(100, maxY - minY + 2 * pad);
+  // screen: right = -y (robot's right), up = +x (forward at zero)
+  const k = Math.min(w / spanY, h / spanX);
+  const cxm = (minY + maxY) / 2, cym = (minX + maxX) / 2;
+  const sx = (y) => w / 2 - (y - cxm) * k, sy = (x) => h / 2 - (x - cym) * k;
+  const dpr = devicePixelRatio;
+  cx.strokeStyle = "#20262e"; cx.lineWidth = 1;
+  for (let g = Math.floor((cym - h / k) / 50) * 50; g < cym + h / k; g += 50) { cx.beginPath(); cx.moveTo(0, sy(g)); cx.lineTo(w, sy(g)); cx.stroke(); }
+  for (let g = Math.floor((cxm - w / k) / 50) * 50; g < cxm + w / k; g += 50) { cx.beginPath(); cx.moveTo(sx(g), 0); cx.lineTo(sx(g), h); cx.stroke(); }
+  cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText("grid 50 cm", 4 * dpr, h - 4 * dpr);
+  cx.fillStyle = "#3ccf7a";                                     // start
+  cx.beginPath(); cx.arc(sx(0), sy(0), 4 * dpr, 0, 7); cx.fill();
+  cx.strokeStyle = "#4fb3ff"; cx.lineWidth = 2 * dpr;
+  cx.beginPath();
+  pts.forEach(([x, y], i) => (i ? cx.lineTo(sx(y), sy(x)) : cx.moveTo(sx(y), sy(x))));
+  cx.stroke();
+  if (pose) {                                                   // robot arrow
+    const a = pose.hd * Math.PI / 180, r = 9 * dpr;
+    const px = sx(pose.y), py = sy(pose.x);
+    const dir = (ang, len) => [px - Math.sin(ang) * len, py - Math.cos(ang) * len];
+    const tip = dir(a, r), l = dir(a + 2.5, r * 0.8), rr = dir(a - 2.5, r * 0.8);
+    cx.fillStyle = "#e8ecf1";
+    cx.beginPath(); cx.moveTo(...tip); cx.lineTo(...l); cx.lineTo(...rr); cx.closePath(); cx.fill();
+  } else {
+    cx.fillStyle = "#8b95a3"; cx.fillText("no position yet", w / 2 - 40 * dpr, h / 2);
+  }
+}
+
 function drawChart() {
   const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
   const now = Date.now();
   while (tiltHist.length && now - tiltHist[0][0] > 10000) tiltHist.shift();
   cx.clearRect(0, 0, w, h);
+  if (view === "path") { drawPath(w, h); requestAnimationFrame(drawChart); return; }
   const range = 10;                                              // ±10°
   const y = (t) => h / 2 - Math.max(-range, Math.min(range, t)) / range * (h / 2 - 2);
   cx.strokeStyle = "#2a313b"; cx.lineWidth = 1;
@@ -269,14 +338,37 @@ document.querySelectorAll("[data-cmd]").forEach((b) => {
   });
 });
 
-// PC keyboard: arrows hold, letters like drive.py
+// Precise moves: firmware line commands "!go 40\n", "!turn 90\n" (+ = left), ...
+// Arrows / space / wander on the robot cancel them.
+function sendCmd(c) { send("!" + c + "\n"); }
+function dist() {
+  const d = Math.round(parseFloat($("mvDist").value));
+  return isFinite(d) ? Math.max(5, Math.min(300, d)) : 40;
+}
+document.querySelectorAll("[data-move]").forEach((b) => {
+  b.addEventListener("click", () => {
+    const m = b.dataset.move, d = dist();
+    $("mvDist").value = d;
+    if (m === "go") sendCmd("go " + d);
+    else if (m === "back") sendCmd("go -" + d);
+    else if (m === "left") sendCmd("turn 90");
+    else if (m === "right") sendCmd("turn -90");
+    else if (m === "square") sendCmd("square " + d);
+    else if (m === "tri") sendCmd("poly 3 " + d);
+    else if (m === "zero") { sendCmd("zero"); setView("path"); }
+    if (m !== "zero" && m !== "left" && m !== "right") setView("path");
+  });
+});
+
+// PC keyboard: arrows hold, letters like drive.py (not while typing a distance)
 const ARROWS = { ArrowUp: "f", ArrowDown: "v", ArrowLeft: "g", ArrowRight: "h" };
 window.addEventListener("keydown", (e) => {
+  if (e.target && e.target.tagName === "INPUT") { if (e.key === "Enter") e.target.blur(); return; }
   if (ARROWS[e.key]) { e.preventDefault(); press(ARROWS[e.key], true); return; }
   if (e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); stopDriving(); send(" "); }
-  else if ("xrcsw".includes(k) && k.length === 1) { if (k === "x") stopDriving(); send(k); }
+  else if ("xrcswu".includes(k) && k.length === 1) { if (k === "x") stopDriving(); send(k); }
 });
 window.addEventListener("keyup", (e) => { if (ARROWS[e.key]) press(ARROWS[e.key], false); });
 window.addEventListener("blur", stopDriving);

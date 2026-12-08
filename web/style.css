@@ -53,7 +53,25 @@ canvas { flex: 1; width: 100%; min-height: 0; display: block; margin-top: 4px; }
 .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; max-width: 420px; }
 .actions button { padding: 11px 4px; font-size: 14px; }
 .actions .go { border-color: var(--ok); }
-#wanderBtn.on { background: #173a2a; border-color: var(--ok); }
+#wanderBtn.on, #duckBtn.on { background: #173a2a; border-color: var(--ok); }
+.actions { grid-template-columns: repeat(5, 1fr); }
+
+/* ---- precise moves (odometry) ---- */
+.moves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; max-width: 420px; }
+.moves button { padding: 9px 2px; font-size: 13px; }
+.dist { display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 0 8px; color: var(--dim); font-size: 12px; }
+.dist input { width: 100%; min-width: 0; background: none; border: 0; color: var(--text); font: inherit;
+  font-size: 15px; font-weight: 600; text-align: right; user-select: text; -moz-appearance: textfield; }
+.dist input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.dist input:focus { outline: none; }
+
+/* ---- chart card: Tilt / Path tabs + position ---- */
+.charthead { display: flex; align-items: center; gap: 8px; }
+.tabs { display: flex; gap: 4px; }
+.tab { padding: 2px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; border-radius: 999px; color: var(--dim); }
+.tab.on { color: var(--text); border-color: var(--accent); }
+.pos { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---- wide screens / phone landscape: telemetry left, controls right ---- */
 @media (min-width: 760px), (orientation: landscape) and (max-height: 560px) {
