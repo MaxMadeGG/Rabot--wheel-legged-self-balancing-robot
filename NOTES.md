@@ -62,4 +62,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   turn back parallel -> go 40 past it (if still blocked: another detour) -> re-aim at the same point.
   Max 6 detours per point, then "blocked, couldn't get around". Needs telemetry (front) on.
   Sim test: dev/avoidtest.js (30x30 cm box on a 150 cm line) -> goes round on the left, clears it by ~10 cm.
-  Lasers can't see LOW things (< ~15 cm): those still get hit. Not yet tried on the real robot.
+  Lasers can't see LOW things (< ~15 cm): those still get hit. REAL TEST 2026-12-08: went around a chair OK (user).
