@@ -31,10 +31,16 @@
     </div>
     <div class="card chart">
       <div class="charthead">
-        <div class="tabs"><button id="tabTilt" class="tab on">Tilt</button><button id="tabPath" class="tab">Path</button></div>
+        <div class="tabs"><button id="tabTilt" class="tab on">Tilt</button><button id="tabPath" class="tab">Path</button><button id="tabDraw" class="tab">Draw</button></div>
         <div class="pos" id="tPos">x — y — · —°</div>
       </div>
       <canvas id="chart"></canvas>
+      <div id="drawBar" class="drawbar hidden">
+        <span id="drawText"></span>
+        <button id="drawClear">Clear</button>
+        <button id="drawStop" class="hidden">■ Stop</button>
+        <button id="drawGo" class="go" disabled>▶ Drive it</button>
+      </div>
     </div>
     <pre id="log"></pre>
   </section>

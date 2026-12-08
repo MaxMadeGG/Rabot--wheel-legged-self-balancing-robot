@@ -99,3 +99,13 @@ canvas { flex: 1; width: 100%; min-height: 0; display: block; margin-top: 4px; }
 #pickList { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 #pickList button { text-align: left; }
 #pickList .sub { color: var(--dim); font-size: 12px; display: block; }
+
+/* ---- Draw tab: draw a path, Rabot drives it ---- */
+canvas.drawing { touch-action: none; cursor: crosshair; }
+.drawbar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.drawbar.hidden, .drawbar .hidden { display: none; }
+#drawText { color: var(--dim); font-size: 12px; margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.drawbar button { padding: 7px 12px; font-size: 13px; }
+.drawbar .go { border-color: var(--ok); }
+.drawbar button:disabled { opacity: .4; }
+#drawStop { border-color: var(--bad); }

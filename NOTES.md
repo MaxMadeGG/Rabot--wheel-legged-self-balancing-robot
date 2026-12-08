@@ -42,3 +42,15 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - PC keyboard: `u` too; typing in the distance field doesn't drive (Enter leaves the field).
 - Robot's BT port is now COM6 (re-paired 2026-12-08); the PC app remembers the COM name, pick COM6 if asked.
 - Built: PC runs from source (npm start); Android APK -> release/Rabot.apk, INSTALLED on the phone 2026-12-08 (adb is at ~/AppData/Local/Android/Sdk/platform-tools/adb.exe, not on PATH).
+
+## 2026-12-08 — Draw tab: draw a path, Rabot drives it (user's idea)
+- Draw tab: fixed 3 m view (50 cm grid) centred on the robot when you start; draw with finger/mouse.
+  Line -> Ramer-Douglas-Peucker (4 cm) -> legs >= 10 cm, max 40 points; the end point is always kept.
+- "Drive it": ONE leg at a time from the robot's REAL pose: bearing to the next point minus heading ->
+  `!turn a` (skipped if < 4 deg) + `!go d`, then waits for "moves done: odo x .. y .. heading .." (that line
+  gives the exact pose) -> next leg. So turn/distance errors don't add up. "Stop" sends `!stop`.
+  Ends on "moves stopped" (e.g. can't turn), fall or motors off. Turns are + = LEFT like the firmware.
+- Fixed: "moves stopped" used to be read as "robot stopped" (regex now ^(fallen|stopped)).
+- Dev test without the robot: `RABOT_TEST=dev/drawtest.js RABOT_SHOT=out.png electron .` (simulated robot
+  answers each leg; prints the commands sent). 2026-12-08: L + left curve -> go 92, turn 35, go 25, turn 36, go 25. OK.
+- APK rebuilt + installed on the phone. NOT yet tried with the real robot.

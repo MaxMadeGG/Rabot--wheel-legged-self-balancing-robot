@@ -33,6 +33,12 @@ function createWindow() {
   // dev: RABOT_SHOT=file.png -> save a screenshot of the page after 2 s
   if (process.env.RABOT_SHOT) {
     win.webContents.on("did-finish-load", () => setTimeout(async () => {
+      // dev: RABOT_TEST=file.js -> run it in the page first (simulated robot etc.)
+      if (process.env.RABOT_TEST) {
+        const out = await win.webContents.executeJavaScript(require("fs").readFileSync(process.env.RABOT_TEST, "utf8"));
+        if (out) console.log(String(out));
+        await new Promise((r) => setTimeout(r, 500));
+      }
       const img = await win.webContents.capturePage();
       require("fs").writeFileSync(process.env.RABOT_SHOT, img.toPNG());
     }, 2000));

@@ -182,11 +182,20 @@ function handleLine(line) {
   // events
   log(line);
   if (/^armed/.test(line)) { balancing = true; setState("balancing"); }
-  else if (/fallen|stopped|BATTERY EMPTY|encoder dead|MPU fail/.test(line)) { balancing = false; setState(/fallen/.test(line) ? "fallen" : "stopped"); setWander(false); }
+  else if (/^(fallen|stopped)|BATTERY EMPTY|encoder dead|MPU fail/.test(line)) {   // not "moves stopped"
+    balancing = false; setState(/fallen/.test(line) ? "fallen" : "stopped"); setWander(false);
+    if (follow) endFollow("robot " + (/fallen/.test(line) ? "fell" : "stopped"));
+  }
   else if (/^wander ON/.test(line)) setWander(true);
   else if (/^wander off/.test(line)) setWander(false);
   else if (/^(go |turn )/.test(line)) setState("moving…");
-  else if (/^moves (done|stopped)/.test(line)) setState(balancing ? "balancing" : "stopped");
+  else if (/^moves (done|stopped)/.test(line)) {
+    setState(balancing ? "balancing" : "stopped");
+    // "moves done: odo x 4.9 cm  y -3.2 cm  heading 366.8 deg ..." = exact pose for the next leg
+    const x = num(line, "x"), y = num(line, "y"), hd = num(line, "heading");
+    if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
+    if (follow) /done/.test(line) ? followNext() : endFollow(line.replace(/^moves stopped:\s*/, ""));
+  }
   else if (/^odo zeroed/.test(line)) path.length = 0;
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
   else if (/^crouching\.\.\./.test(line)) setState("crouching…");
@@ -247,9 +256,154 @@ function setView(v) {
   view = v;
   $("tabTilt").classList.toggle("on", v === "tilt");
   $("tabPath").classList.toggle("on", v === "path");
+  $("tabDraw").classList.toggle("on", v === "draw");
+  $("drawBar").classList.toggle("hidden", v !== "draw");
+  cv.classList.toggle("drawing", v === "draw");
+  if (v === "draw" && !drawn.length && !follow) drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 };
+  drawInfo();
+}
+
+// ---------------------------------------------------------------- draw a path, Rabot drives it
+// Draw view: fixed scale (DRAW_SPAN cm across the short side) centred where the
+// robot was when you started drawing. Same axes as Path: forward (+x) up, left (+y) left.
+const DRAW_SPAN = 300;
+let drawn = [];                  // raw finger/mouse points, world cm [x, y]
+let waypoints = [];              // simplified
+let drawCenter = { x: 0, y: 0 };
+let follow = null;               // { i } while driving
+function drawK(w, h) { return Math.min(w, h) / DRAW_SPAN; }
+function toScreen(x, y, w, h) { const k = drawK(w, h); return [w / 2 - (y - drawCenter.y) * k, h / 2 - (x - drawCenter.x) * k]; }
+function toWorld(px, py, w, h) { const k = drawK(w, h); return [drawCenter.x - (py - h / 2) / k, drawCenter.y - (px - w / 2) / k]; }
+
+// Ramer–Douglas–Peucker, then no legs shorter than MIN_LEG
+const SIMPLIFY_CM = 4, MIN_LEG = 10, MAX_WP = 40;
+function simplify(pts) {
+  if (pts.length < 3) return pts.slice();
+  const [a, b] = [pts[0], pts[pts.length - 1]];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  let far = 0, idx = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = Math.abs((b[0] - a[0]) * (a[1] - pts[i][1]) - (a[0] - pts[i][0]) * (b[1] - a[1])) / L;
+    if (d > far) { far = d; idx = i; }
+  }
+  if (far < SIMPLIFY_CM) return [a, b];
+  return simplify(pts.slice(0, idx + 1)).slice(0, -1).concat(simplify(pts.slice(idx)));
+}
+function makeWaypoints() {
+  const s = simplify(drawn), out = [];
+  for (const p of s) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) >= MIN_LEG) out.push(p);
+  }
+  const end = drawn[drawn.length - 1];                       // always finish where the line ends
+  if (end && out.length && out[out.length - 1] !== end &&
+      Math.hypot(end[0] - out[out.length - 1][0], end[1] - out[out.length - 1][1]) >= 3) out.push(end);
+  waypoints = out.slice(0, MAX_WP);
+}
+function pathLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+function drawInfo() {
+  const el = $("drawText");
+  if (follow) el.textContent = `driving point ${follow.i + 1} / ${waypoints.length}`;
+  else if (waypoints.length) el.textContent = `${waypoints.length} points, ${(pathLen(waypoints) / 100).toFixed(1)} m`;
+  else el.textContent = "draw a line from Rabot with your finger";
+  $("drawGo").disabled = !waypoints.length || !!follow;
+  $("drawGo").textContent = follow ? "driving…" : "▶ Drive it";
+  $("drawStop").classList.toggle("hidden", !follow);
+  $("drawClear").classList.toggle("hidden", !!follow);
+}
+
+let drawing = false;
+const evPos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * devicePixelRatio, (e.clientY - r.top) * devicePixelRatio]; };
+cv.addEventListener("pointerdown", (e) => {
+  if (view !== "draw" || follow) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  drawing = true;
+  drawn = [toWorld(...evPos(e), cv.width, cv.height)];
+  waypoints = [];
+});
+cv.addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const p = toWorld(...evPos(e), cv.width, cv.height), last = drawn[drawn.length - 1];
+  if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 1) drawn.push(p);
+});
+const endDraw = () => { if (!drawing) return; drawing = false; makeWaypoints(); drawInfo(); };
+cv.addEventListener("pointerup", endDraw);
+cv.addEventListener("pointercancel", endDraw);
+
+// Driving it: one leg at a time from the robot's REAL pose (moves done / telemetry),
+// so turn and distance errors don't add up.
+function startFollow() {
+  if (!connected) { log("connect first"); return; }
+  if (!pose) { log("no position yet — is Rabot balancing with telemetry on?"); return; }
+  if (!waypoints.length) return;
+  follow = { i: 0 };
+  path.length = 0;                                            // fresh track in blue
+  log(`driving the drawn path: ${waypoints.length} points`);
+  followLeg();
+}
+function followLeg() {
+  if (!follow) return;
+  while (follow.i < waypoints.length) {
+    const [tx, ty] = waypoints[follow.i];
+    const dx = tx - pose.x, dy = ty - pose.y, d = Math.hypot(dx, dy);
+    if (d < 5) { follow.i++; continue; }                      // already there
+    const bearing = Math.atan2(dy, dx) * 180 / Math.PI;       // + = left of forward
+    let turn = bearing - pose.hd;
+    turn = ((turn % 360) + 540) % 360 - 180;                  // shortest way, -180..180
+    if (Math.abs(turn) >= 4) sendCmd("turn " + turn.toFixed(0));
+    sendCmd("go " + d.toFixed(0));
+    drawInfo();
+    return;                                                   // wait for "moves done"
+  }
+  endFollow("done ✓");
+}
+function followNext() { if (!follow) return; follow.i++; setTimeout(followLeg, 300); }
+function endFollow(why) {
+  if (!follow) return;
+  follow = null;
+  log("drawn path: " + why);
+  drawInfo();
+}
+$("drawGo").onclick = startFollow;
+$("drawStop").onclick = () => { sendCmd("stop"); endFollow("stopped by you"); };
+$("drawClear").onclick = () => { drawn = []; waypoints = []; drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 }; drawInfo(); };
+
+function drawDraw(w, h) {
+  const k = drawK(w, h), dpr = devicePixelRatio;
+  cx.strokeStyle = "#20262e"; cx.lineWidth = 1;                // 50 cm grid
+  const [ox, oy] = toScreen(0, 0, w, h), step = 50 * k;
+  for (let gx = ((ox % step) + step) % step; gx < w; gx += step) { cx.beginPath(); cx.moveTo(gx, 0); cx.lineTo(gx, h); cx.stroke(); }
+  for (let gy = ((oy % step) + step) % step; gy < h; gy += step) { cx.beginPath(); cx.moveTo(0, gy); cx.lineTo(w, gy); cx.stroke(); }
+  cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText(`grid 50 cm · ${DRAW_SPAN / 100} m across`, 4 * dpr, h - 4 * dpr);
+  if (drawn.length > 1) {                                       // your line
+    cx.strokeStyle = "rgba(242,179,61,.35)"; cx.lineWidth = 6 * dpr; cx.lineCap = "round"; cx.lineJoin = "round";
+    cx.beginPath(); drawn.forEach(([x, y], i) => { const [px, py] = toScreen(x, y, w, h); i ? cx.lineTo(px, py) : cx.moveTo(px, py); }); cx.stroke();
+  }
+  if (waypoints.length) {                                       // what Rabot will drive
+    cx.strokeStyle = "#f2b33d"; cx.lineWidth = 2 * dpr; cx.setLineDash([6 * dpr, 5 * dpr]);
+    cx.beginPath(); if (pose && follow) cx.moveTo(...toScreen(pose.x, pose.y, w, h));
+    waypoints.forEach(([x, y], i) => { const p = toScreen(x, y, w, h); (i || (pose && follow)) ? cx.lineTo(...p) : cx.moveTo(...p); });
+    cx.stroke(); cx.setLineDash([]);
+    waypoints.forEach(([x, y], i) => {
+      cx.fillStyle = follow && i < follow.i ? "#3ccf7a" : "#f2b33d";
+      cx.beginPath(); cx.arc(...toScreen(x, y, w, h), 3.5 * dpr, 0, 7); cx.fill();
+    });
+  }
+  if (path.length > 1) {                                        // where it really went
+    cx.strokeStyle = "#4fb3ff"; cx.lineWidth = 2 * dpr; cx.lineCap = "round";
+    cx.beginPath(); path.forEach(([x, y], i) => { const p = toScreen(x, y, w, h); i ? cx.lineTo(...p) : cx.moveTo(...p); }); cx.stroke();
+  }
+  if (pose) robotArrow(...toScreen(pose.x, pose.y, w, h), pose.hd);
+}
+function robotArrow(px, py, hdDeg) {
+  const a = hdDeg * Math.PI / 180, r = 10 * devicePixelRatio;
+  const dir = (ang, len) => [px - Math.sin(ang) * len, py - Math.cos(ang) * len];
+  cx.fillStyle = "#e8ecf1";
+  cx.beginPath(); cx.moveTo(...dir(a, r)); cx.lineTo(...dir(a + 2.5, r * 0.8)); cx.lineTo(...dir(a - 2.5, r * 0.8)); cx.closePath(); cx.fill();
 }
 $("tabTilt").onclick = () => setView("tilt");
 $("tabPath").onclick = () => setView("path");
+$("tabDraw").onclick = () => setView("draw");
 
 // Path: top-down track since the last Zero, robot = arrow. Start of the run is
 // "up" on screen (x forward), left turns go left. Grid every 50 cm.
@@ -293,6 +447,7 @@ function drawChart() {
   while (tiltHist.length && now - tiltHist[0][0] > 10000) tiltHist.shift();
   cx.clearRect(0, 0, w, h);
   if (view === "path") { drawPath(w, h); requestAnimationFrame(drawChart); return; }
+  if (view === "draw") { drawDraw(w, h); requestAnimationFrame(drawChart); return; }
   const range = 10;                                              // ±10°
   const y = (t) => h / 2 - Math.max(-range, Math.min(range, t)) / range * (h / 2 - 2);
   cx.strokeStyle = "#2a313b"; cx.lineWidth = 1;
