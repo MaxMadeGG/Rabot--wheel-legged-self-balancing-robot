@@ -41,4 +41,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - New buttons: Duck (u), distance field (5..300 cm), Go / Back / Zero / turn left 90 / turn right 90 / Square / Triangle.
 - PC keyboard: `u` too; typing in the distance field doesn't drive (Enter leaves the field).
 - Robot's BT port is now COM6 (re-paired 2026-12-08); the PC app remembers the COM name, pick COM6 if asked.
-- Built: PC runs from source (npm start); Android APK -> release/Rabot.apk (not installed yet, phone not on adb).
+- Built: PC runs from source (npm start); Android APK -> release/Rabot.apk, INSTALLED on the phone 2026-12-08 (adb is at ~/AppData/Local/Android/Sdk/platform-tools/adb.exe, not on PATH).
