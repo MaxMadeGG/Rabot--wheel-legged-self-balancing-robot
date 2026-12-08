@@ -54,3 +54,12 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Dev test without the robot: `RABOT_TEST=dev/drawtest.js RABOT_SHOT=out.png electron .` (simulated robot
   answers each leg; prints the commands sent). 2026-12-08: L + left curve -> go 92, turn 35, go 25, turn 36, go 25. OK.
 - APK rebuilt + installed on the phone. REAL ROBOT TEST 2026-12-08: drove a drawn "L" correctly (user).
+- 2026-12-08: drawn line starting within 30 cm of Rabot starts AT Rabot (it used to turn to a point beside it,
+  creep there and turn again = "looking around"); legs < 8 cm skipped.
+- 2026-12-08: GOING AROUND OBSTACLES on a drawn path (app only, no firmware change). During a go, front laser
+  < 35 cm (and closer than the point it's driving to) for 3 telemetry lines -> `!stop`, then look 45 deg to the
+  side that worked last time, else -45, 90, -90; first direction with >= 60 cm free -> go 35 (side step) ->
+  turn back parallel -> go 40 past it (if still blocked: another detour) -> re-aim at the same point.
+  Max 6 detours per point, then "blocked, couldn't get around". Needs telemetry (front) on.
+  Sim test: dev/avoidtest.js (30x30 cm box on a 150 cm line) -> goes round on the left, clears it by ~10 cm.
+  Lasers can't see LOW things (< ~15 cm): those still get hit. Not yet tried on the real robot.

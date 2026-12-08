@@ -169,7 +169,7 @@ function handleLine(line) {
     } else {
       $("tVel").textContent = "0.0"; $("tOut").textContent = "0.0";
     }
-    if (front !== null) showFront(front);
+    if (front !== null) { showFront(front); onFront(front); }
     if (bat !== null) showBat(bat);
     const up = num(line, "up");
     if (up !== null) $("tUp").textContent = up < 0 ? "clear" : (up / 10).toFixed(0) + " cm";
@@ -188,13 +188,13 @@ function handleLine(line) {
   }
   else if (/^wander ON/.test(line)) setWander(true);
   else if (/^wander off/.test(line)) setWander(false);
-  else if (/^(go |turn )/.test(line)) setState("moving…");
+  else if (/^(go |turn )/.test(line)) { setState("moving…"); if (follow) follow.going = /^go /.test(line); }
   else if (/^moves (done|stopped)/.test(line)) {
     setState(balancing ? "balancing" : "stopped");
     // "moves done: odo x 4.9 cm  y -3.2 cm  heading 366.8 deg ..." = exact pose for the next leg
     const x = num(line, "x"), y = num(line, "y"), hd = num(line, "heading");
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
-    if (follow) /done/.test(line) ? followNext() : endFollow(line.replace(/^moves stopped:\s*/, ""));
+    if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
   }
   else if (/^odo zeroed/.test(line)) path.length = 0;
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
@@ -303,7 +303,9 @@ function makeWaypoints() {
 function pathLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
 function drawInfo() {
   const el = $("drawText");
-  if (follow) el.textContent = `driving point ${follow.i + 1} / ${waypoints.length}`;
+  if (follow) el.textContent = follow.mode === "leg" || !follow.mode
+    ? `driving point ${follow.i + 1} / ${waypoints.length}`
+    : `going around an obstacle (point ${follow.i + 1} / ${waypoints.length})`;
   else if (waypoints.length) el.textContent = `${waypoints.length} points, ${(pathLen(waypoints) / 100).toFixed(1)} m`;
   else el.textContent = "draw a line from Rabot with your finger";
   $("drawGo").disabled = !waypoints.length || !!follow;
@@ -348,12 +350,15 @@ function startFollow() {
   log(`driving the drawn path: ${waypoints.length} points`);
   followLeg();
 }
+// One leg = turn toward the next point + go. mode: "leg" (on the path), "look"
+// (turned to check a way around), "side" (driving the side step of a detour).
 function followLeg() {
   if (!follow) return;
+  follow.mode = "leg";
   while (follow.i < waypoints.length) {
     const [tx, ty] = waypoints[follow.i];
     const dx = tx - pose.x, dy = ty - pose.y, d = Math.hypot(dx, dy);
-    if (d < 8) { follow.i++; continue; }                      // already there (too short to bother)
+    if (d < 8) { follow.i++; follow.detours = 0; continue; }   // already there (too short to bother)
     const bearing = Math.atan2(dy, dx) * 180 / Math.PI;       // + = left of forward
     let turn = bearing - pose.hd;
     turn = ((turn % 360) + 540) % 360 - 180;                  // shortest way, -180..180
@@ -364,7 +369,82 @@ function followLeg() {
   }
   endFollow("done ✓");
 }
-function followNext() { if (!follow) return; follow.i++; setTimeout(followLeg, 300); }
+
+// ---- going around obstacles (app side, no firmware change) ----
+// While a "go" runs, the front laser closer than BLOCK_MM (and closer than the point
+// we're driving to) for 3 telemetry lines in a row = blocked: stop, then look
+// 45/90 deg to the side that worked last time, then the other side; the first
+// direction with CLEAR_MM free gets a SIDE_CM step, then re-aim at the same point.
+// After the side step it turns back parallel and drives PASS_CM past the obstacle
+// (re-aiming straight from the side step cut the corner: Rabot is ~15 cm wide).
+const BLOCK_MM = 350, CLEAR_MM = 600, SIDE_CM = 35, PASS_CM = 40, MAX_DETOURS = 6;
+let lastFront = -1;
+function onFront(mm) {
+  lastFront = mm;
+  if (!follow || !follow.going || follow.blocked || !["leg", "side", "pass"].includes(follow.mode)) return;
+  let rem = follow.mode === "pass" ? PASS_CM : SIDE_CM;
+  if (follow.mode === "leg" && pose) { const [tx, ty] = waypoints[follow.i]; rem = Math.hypot(tx - pose.x, ty - pose.y); }
+  const near = mm > 0 && mm < BLOCK_MM && mm / 10 < rem + 10;
+  follow.near = near ? (follow.near || 0) + 1 : 0;
+  if (follow.near >= 3) {
+    follow.blocked = true; follow.going = false; follow.near = 0;
+    log(`obstacle at ${(mm / 10).toFixed(0)} cm — looking for a way around`);
+    sendCmd("stop");                                          // answer: "moves stopped: asked"
+  }
+}
+function followDone() {
+  if (!follow) return;
+  follow.going = false;
+  if (follow.mode === "look") setTimeout(checkLook, 700);   // let a few fresh laser readings in
+  else if (follow.mode === "side") {                        // turn back parallel to the old direction...
+    follow.mode = "passturn"; sendCmd("turn " + (-follow.look)); follow.look = 0;
+  }
+  else if (follow.mode === "passturn") setTimeout(checkPass, 700);
+  else if (follow.mode === "pass") setTimeout(followLeg, 300);
+  else { follow.i++; follow.detours = 0; setTimeout(followLeg, 300); }
+}
+function followStopped(why) {
+  if (!follow) return;
+  follow.going = false;
+  if (follow.blocked) { follow.blocked = false; setTimeout(startDetour, 300); }
+  else endFollow(why);
+}
+function startDetour() {
+  if (!follow) return;
+  follow.detours = (follow.detours || 0) + 1;
+  if (follow.detours > MAX_DETOURS) { endFollow("blocked, couldn't get around ✗"); return; }
+  const s = follow.side || 1;                                 // + = left first
+  follow.cands = [45 * s, -45 * s, 90 * s, -90 * s];
+  follow.look = 0;
+  tryCandidate();
+}
+function checkPass() {
+  if (!follow || follow.mode !== "passturn") return;
+  if (lastFront < 0 || lastFront >= CLEAR_MM) {
+    const [tx, ty] = waypoints[follow.i];
+    const d = Math.min(PASS_CM, Math.hypot(tx - pose.x, ty - pose.y));
+    follow.mode = "pass"; sendCmd("go " + d.toFixed(0));
+  } else startDetour();                                       // still in the way: step further aside
+}
+function tryCandidate() {
+  if (!follow) return;
+  if (!follow.cands.length) { endFollow("blocked on all sides ✗"); return; }
+  const a = follow.cands.shift();
+  follow.mode = "look"; follow.lookSide = Math.sign(a);
+  sendCmd("turn " + (a - follow.look));
+  follow.look = a;
+  drawInfo();
+}
+function checkLook() {
+  if (!follow || follow.mode !== "look") return;
+  if (lastFront < 0 || lastFront >= CLEAR_MM) {
+    follow.side = follow.lookSide;
+    follow.mode = "side";
+    log(`way around: ${follow.look > 0 ? "left" : "right"} ${Math.abs(follow.look)}°`);
+    sendCmd("go " + SIDE_CM);
+    drawInfo();
+  } else tryCandidate();
+}
 function endFollow(why) {
   if (!follow) return;
   follow = null;
