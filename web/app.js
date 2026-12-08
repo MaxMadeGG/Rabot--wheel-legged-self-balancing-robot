@@ -336,7 +336,14 @@ function startFollow() {
   if (!connected) { log("connect first"); return; }
   if (!pose) { log("no position yet — is Rabot balancing with telemetry on?"); return; }
   if (!waypoints.length) return;
-  follow = { i: 0 };
+  // you never start drawing exactly ON the robot: a first point a few cm beside or
+  // behind it made Rabot turn to it, creep there and turn again ("looking around").
+  // A line that starts within START_NEAR cm counts as starting at the robot.
+  const START_NEAR = 30;
+  let first = 0;
+  while (first < waypoints.length - 1 &&
+         Math.hypot(waypoints[first][0] - pose.x, waypoints[first][1] - pose.y) < START_NEAR) first++;
+  follow = { i: first };
   path.length = 0;                                            // fresh track in blue
   log(`driving the drawn path: ${waypoints.length} points`);
   followLeg();
@@ -346,7 +353,7 @@ function followLeg() {
   while (follow.i < waypoints.length) {
     const [tx, ty] = waypoints[follow.i];
     const dx = tx - pose.x, dy = ty - pose.y, d = Math.hypot(dx, dy);
-    if (d < 5) { follow.i++; continue; }                      // already there
+    if (d < 8) { follow.i++; continue; }                      // already there (too short to bother)
     const bearing = Math.atan2(dy, dx) * 180 / Math.PI;       // + = left of forward
     let turn = bearing - pose.hd;
     turn = ((turn % 360) + 540) % 360 - 180;                  // shortest way, -180..180
