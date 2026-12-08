@@ -91,7 +91,10 @@ async function connectFlow() {
       await transport.connect();
     }
   } catch (e) {
-    onStatus("off", "failed: " + (e.message || e));
+    // the remembered COM port may be stale (Rabot was re-paired and moved COM7 -> COM6):
+    // forget it so the next Connect shows the list again
+    delete localStorage.rabotPort;
+    onStatus("off", "failed: " + (e.message || e) + " — press Connect to pick the port");
   }
 }
 $("connectBtn").onclick = connectFlow;
