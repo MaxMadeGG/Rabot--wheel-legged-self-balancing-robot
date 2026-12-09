@@ -89,3 +89,16 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   -> "done" at once, and the message was in the log hidden under the Draw window. Now: log lines show in the Draw
   window's text for 4 s; a drawing under 15 cm of driving says "too small to drive" and Drive it is disabled.
 - 2026-12-09 after the firmware turn-push fix (see selfBalancingRobot NOTES): drawn paths from the phone end "pretty good" (user).
+
+## 2026-12-09 — MAP (step 1 of "SLAM"): occupancy grid from the front laser
+- Shown UNDER the Path view and the Draw window (user's choice, no separate tab). Path view auto-fit includes the walls.
+- Every full telemetry line (5 Hz): ray from pose (+4 cm laser offset) along heading; cells (5 cm) on the way = free,
+  hit cell = wall (log-odds L_HIT 1.4 so one hit shows; free 0.35). front -1 = nothing within 1.2 m -> weak free to 80 cm.
+  Skipped: |tilt| > 6 (laser may see the floor), front < 60 mm. Walls drawn white, seen-free faint green.
+- Draw window buttons: "⟳ Scan" = `!turn 360` (slow spin, laser sweeps round), "✕ Map" (tap twice) clears.
+- Drawn route crossing a wall cell -> "⚠ crosses a wall on the map" (still drivable; detours handle it).
+- Map is in odometry coordinates: "odo zeroed" (Zero button) CLEARS it. Saved in localStorage `rabotMap` every 3 s.
+  A Rabot reboot also resets odometry to 0 without telling: then the old map is misaligned (Clear it).
+- Sim test: 2 x 1.5 m room + 30 cm box, scans at 2 spots -> walls + box in the right places, warning OK.
+- Dev: capturePage fails when the laptop screen is off -> export the canvas: test returns dcv.toDataURL(), decode it.
+- NEXT (step 2): match laser hits against known walls to correct drift (real SLAM).

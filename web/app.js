@@ -175,6 +175,7 @@ function handleLine(line) {
     if (up !== null) $("tUp").textContent = up < 0 ? "clear" : (up / 10).toFixed(0) + " cm";
     const x = num(line, "x"), y = num(line, "y"), hd = num(line, "hd");
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
+    if (!isIdle && front !== null && pose && x !== null) mapUpdate(pose, front, tilt);
     if (isIdle && stateText === "balancing") setState("stopped");
     else if (!isIdle && !/crouch|standing|battery|moving/.test(stateText)) setState("balancing");
     return;
@@ -196,7 +197,7 @@ function handleLine(line) {
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
     if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
   }
-  else if (/^odo zeroed/.test(line)) path.length = 0;
+  else if (/^odo zeroed/.test(line)) { path.length = 0; if (mapCells.size) { mapClear(); log("new zero: map cleared"); } }
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
   else if (/^crouching\.\.\./.test(line)) setState("crouching…");
   else if (/^standing up/.test(line)) setState("standing up…");
@@ -259,6 +260,86 @@ function setView(v) {
   $("tabPath").classList.toggle("on", v === "path");
 }
 
+// ---------------------------------------------------------------- map (front laser + odometry)
+// Occupancy grid, MAP_CELL cm squares, log-odds: every telemetry line (5 Hz) casts the
+// front laser ray from Rabot's pose. Cells along the ray get "free", the cell it hits
+// gets "wall". -1 = nothing within ~1.2 m: free up to FREE_NONE cm (weaker, it can also
+// mean "no reading"). The map lives in odometry coordinates, so a new Zero clears it.
+const MAP_CELL = 5, LASER_FWD = 4, MAX_MM = 1200, FREE_NONE = 80;
+const L_HIT = 1.4, L_FREE = 0.35, L_FREE_NONE = 0.15, L_MIN = -2.5, L_MAX = 3.5, L_WALL = 1.0;
+const mapCells = new Map();      // "i,j" -> log-odds
+let mapDirty = false;
+function cellKey(x, y) { return Math.floor(x / MAP_CELL) + "," + Math.floor(y / MAP_CELL); }
+function bump(x, y, d) {
+  const k = cellKey(x, y), v = (mapCells.get(k) || 0) + d;
+  mapCells.set(k, Math.max(L_MIN, Math.min(L_MAX, v)));
+}
+function mapUpdate(p, front, tilt) {
+  if (tilt === null || Math.abs(tilt) > 6) return;   // (only full telemetry lines = balancing) leaning = laser may see the floor
+  if (front > 0 && front < 60) return;                               // floor / own wheel
+  const a = p.hd * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const ox = p.x + c * LASER_FWD, oy = p.y + s * LASER_FWD;
+  const hit = front > 0 && front <= MAX_MM, d = hit ? front / 10 : FREE_NONE;
+  const hitKey = hit ? cellKey(ox + c * d, oy + s * d) : null;
+  for (let r = 0; r < d - MAP_CELL / 2; r += MAP_CELL / 2) {
+    const x = ox + c * r, y = oy + s * r;
+    if (cellKey(x, y) !== hitKey) bump(x, y, -(hit ? L_FREE : L_FREE_NONE) / 2);   // 2 samples per cell
+  }
+  if (hit) bump(ox + c * d, oy + s * d, L_HIT);
+  mapDirty = true;
+}
+function mapClear() { mapCells.clear(); mapDirty = true; saveMap(); }
+function saveMap() {
+  if (!mapDirty) return; mapDirty = false;
+  const cells = []; mapCells.forEach((v, k) => { if (Math.abs(v) > 0.2) cells.push(k + "," + v.toFixed(2)); });
+  try { localStorage.rabotMap = cells.join(";"); } catch { /* full */ }
+}
+(function loadMap() {
+  for (const t of (localStorage.rabotMap || "").split(";")) {
+    const [i, j, v] = t.split(",").map(Number);
+    if (!isNaN(v)) mapCells.set(i + "," + j, v);
+  }
+})();
+setInterval(saveMap, 3000);
+function isWall(x, y) { return (mapCells.get(cellKey(x, y)) || 0) > L_WALL; }
+function mapBounds() {           // walls only (cm), or null
+  let b = null;
+  mapCells.forEach((v, k) => {
+    if (v <= L_WALL) return;
+    const [i, j] = k.split(",").map(Number), x = i * MAP_CELL, y = j * MAP_CELL;
+    if (!b) b = { minX: x, maxX: x + MAP_CELL, minY: y, maxY: y + MAP_CELL };
+    else { b.minX = Math.min(b.minX, x); b.maxX = Math.max(b.maxX, x + MAP_CELL); b.minY = Math.min(b.minY, y); b.maxY = Math.max(b.maxY, y + MAP_CELL); }
+  });
+  return b;
+}
+// draw the grid with any world->screen mapping; k = px per cm
+function drawMap(g, toS, k) {
+  const sz = MAP_CELL * k + 0.5;
+  mapCells.forEach((v, key) => {
+    if (Math.abs(v) < 0.3) return;
+    const [i, j] = key.split(",").map(Number);
+    // cell spans x i*5..i*5+5 (up), y j*5..j*5+5 (left): its top-left corner on screen = (x max, y max)
+    const [px, py] = toS((i + 1) * MAP_CELL, (j + 1) * MAP_CELL);
+    if (v > 0) g.fillStyle = `rgba(232,236,241,${Math.min(1, v / L_MAX + 0.15)})`;   // wall
+    else g.fillStyle = `rgba(60,207,122,${Math.min(0.16, -v / 12)})`;                 // seen free
+    g.fillRect(px, py, sz, sz);
+  });
+}
+// does the planned route cross a wall on the map?
+function crossesWall(pts) {
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], L = Math.hypot(bx - ax, by - ay);
+    for (let r = 0; r <= L; r += 2) if (isWall(ax + (bx - ax) * r / L, ay + (by - ay) * r / L)) return true;
+  }
+  return false;
+}
+$("scanBtn").onclick = () => {
+  if (!connected) { log("connect first"); return; }
+  if (follow) return;
+  sendCmd("turn 360"); log("scanning: one slow turn on the spot");
+};
+$("mapClear").onclick = () => { if (!mapCells.size) return; if ($("mapClear").textContent !== "Sure?") { $("mapClear").textContent = "Sure?"; setTimeout(() => $("mapClear").textContent = "✕ Map", 3000); return; } mapClear(); $("mapClear").textContent = "✕ Map"; log("map cleared"); };
+
 // ---------------------------------------------------------------- draw a path, Rabot drives it
 // Draw window: full screen, its own canvas. drawSpan = cm across the short side
 // (zoom: wheel / pinch / + -), drawCenter = world point in the middle (pan: right-drag /
@@ -315,12 +396,14 @@ function drawInfo() {
     ? `driving point ${follow.i + 1} / ${waypoints.length}`
     : `going around an obstacle (point ${follow.i + 1} / ${waypoints.length})`;
   else if (small) el.textContent = `too small to drive (${driveLen().toFixed(0)} cm) — zoom out, draw bigger`;
-  else if (waypoints.length) el.textContent = `${waypoints.length} point${waypoints.length > 1 ? "s" : ""}, ${(driveLen() / 100).toFixed(1)} m`;
+  else if (waypoints.length) el.textContent = `${waypoints.length} point${waypoints.length > 1 ? "s" : ""}, ${(driveLen() / 100).toFixed(1)} m` +
+    (crossesWall(pose ? [[pose.x, pose.y], ...waypoints] : waypoints) ? " · ⚠ crosses a wall on the map" : "");
   else el.textContent = "draw a line from Rabot with your finger";
   $("drawGo").disabled = !waypoints.length || small || !!follow;
   $("drawGo").textContent = follow ? "driving…" : "▶ Drive it";
   $("drawStop").classList.toggle("hidden", !follow);
   $("drawClear").classList.toggle("hidden", !!follow);
+  $("scanBtn").disabled = !!follow;
   if ($("pathSave")) $("pathSave").disabled = !waypoints.length || !!follow;
 }
 
@@ -615,6 +698,7 @@ function drawDraw(cx, w, h) {
   const [ox, oy] = toScreen(0, 0, w, h), step = gridCm * k;
   for (let gx = ((ox % step) + step) % step; gx < w; gx += step) { cx.beginPath(); cx.moveTo(gx, 0); cx.lineTo(gx, h); cx.stroke(); }
   for (let gy = ((oy % step) + step) % step; gy < h; gy += step) { cx.beginPath(); cx.moveTo(0, gy); cx.lineTo(w, gy); cx.stroke(); }
+  drawMap(cx, (x, y) => toScreen(x, y, w, h), k);
   cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText(`grid ${gridCm < 100 ? gridCm + " cm" : gridCm / 100 + " m"} · ${(drawSpan / 100).toFixed(drawSpan < 100 ? 1 : 0)} m across`, 6 * dpr, h - 6 * dpr);
   if (drawn.length > 1) {                                       // your line
     cx.strokeStyle = "rgba(242,179,61,.35)"; cx.lineWidth = 6 * dpr; cx.lineCap = "round"; cx.lineJoin = "round";
@@ -653,6 +737,8 @@ function drawPath(w, h) {
   if (pose) pts.push([pose.x, pose.y]);
   let minX = 0, maxX = 0, minY = 0, maxY = 0;
   for (const [x, y] of pts) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+  const mb = mapBounds();
+  if (mb) { minX = Math.min(minX, mb.minX); maxX = Math.max(maxX, mb.maxX); minY = Math.min(minY, mb.minY); maxY = Math.max(maxY, mb.maxY); }
   const pad = 30;                                               // cm around the track
   const spanX = Math.max(100, maxX - minX + 2 * pad), spanY = Math.max(100, maxY - minY + 2 * pad);
   // screen: right = -y (robot's right), up = +x (forward at zero)
@@ -663,6 +749,7 @@ function drawPath(w, h) {
   cx.strokeStyle = "#20262e"; cx.lineWidth = 1;
   for (let g = Math.floor((cym - h / k) / 50) * 50; g < cym + h / k; g += 50) { cx.beginPath(); cx.moveTo(0, sy(g)); cx.lineTo(w, sy(g)); cx.stroke(); }
   for (let g = Math.floor((cxm - w / k) / 50) * 50; g < cxm + w / k; g += 50) { cx.beginPath(); cx.moveTo(sx(g), 0); cx.lineTo(sx(g), h); cx.stroke(); }
+  drawMap(cx, (x, y) => [sx(y), sy(x)], k);
   cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText("grid 50 cm", 4 * dpr, h - 4 * dpr);
   cx.fillStyle = "#3ccf7a";                                     // start
   cx.beginPath(); cx.arc(sx(0), sy(0), 4 * dpr, 0, 7); cx.fill();
