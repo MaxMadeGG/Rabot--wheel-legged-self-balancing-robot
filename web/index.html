@@ -35,12 +35,6 @@
         <div class="pos" id="tPos">x — y — · —°</div>
       </div>
       <canvas id="chart"></canvas>
-      <div id="drawBar" class="drawbar hidden">
-        <span id="drawText"></span>
-        <button id="drawClear">Clear</button>
-        <button id="drawStop" class="hidden">■ Stop</button>
-        <button id="drawGo" class="go" disabled>▶ Drive it</button>
-      </div>
     </div>
     <pre id="log"></pre>
   </section>
@@ -72,6 +66,24 @@
     </div>
   </section>
 </main>
+
+<div id="drawWin" class="drawwin hidden">
+  <div class="drawhead">
+    <b>Draw a path</b>
+    <span class="drawhint">1 finger draws · 2 fingers move/zoom · mouse: wheel zooms, right-drag moves</span>
+    <button id="drawOut" title="zoom out">−</button>
+    <button id="drawIn" title="zoom in">+</button>
+    <button id="drawCenterBtn" title="centre on Rabot">⌖</button>
+    <button id="drawClose" title="close (Esc)">✕</button>
+  </div>
+  <canvas id="drawCv"></canvas>
+  <div id="drawBar" class="drawbar">
+    <span id="drawText"></span>
+    <button id="drawClear">Clear</button>
+    <button id="drawStop" class="hidden">■ Stop</button>
+    <button id="drawGo" class="go" disabled>▶ Drive it</button>
+  </div>
+</div>
 
 <div id="picker" class="modal hidden">
   <div class="box">

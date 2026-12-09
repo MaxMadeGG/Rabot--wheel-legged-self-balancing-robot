@@ -63,3 +63,10 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   Max 6 detours per point, then "blocked, couldn't get around". Needs telemetry (front) on.
   Sim test: dev/avoidtest.js (30x30 cm box on a 150 cm line) -> goes round on the left, clears it by ~10 cm.
   Lasers can't see LOW things (< ~15 cm): those still get hit. REAL TEST 2026-12-08: went around a chair OK (user).
+
+## 2026-12-09 — Draw is its own full-screen window (user: more usable, zoom)
+- "Draw" tab button opens #drawWin (full screen, own canvas #drawCv); ✕ or Esc closes it. Main chart keeps Tilt/Path.
+- Zoom: mouse wheel / 2-finger pinch / − + buttons (40 cm .. 30 m across, around the cursor/fingers).
+  Pan: right- or middle-drag / 2 fingers. ⌖ = centre on Rabot. Grid adapts (10 cm .. 5 m).
+- A 2nd finger landing while drawing cancels that stroke (restores the old line) and becomes a pinch.
+- setView("draw") still works (opens the window), so dev/drawtest.js and avoidtest.js are unchanged.

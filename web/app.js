@@ -253,25 +253,24 @@ setInterval(() => {
 const cv = $("chart"), cx = cv.getContext("2d");
 let view = "tilt";
 function setView(v) {
+  if (v === "draw") { openDraw(); return; }                     // Draw = its own full-screen window
   view = v;
   $("tabTilt").classList.toggle("on", v === "tilt");
   $("tabPath").classList.toggle("on", v === "path");
-  $("tabDraw").classList.toggle("on", v === "draw");
-  $("drawBar").classList.toggle("hidden", v !== "draw");
-  cv.classList.toggle("drawing", v === "draw");
-  if (v === "draw" && !drawn.length && !follow) drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 };
-  drawInfo();
 }
 
 // ---------------------------------------------------------------- draw a path, Rabot drives it
-// Draw view: fixed scale (DRAW_SPAN cm across the short side) centred where the
-// robot was when you started drawing. Same axes as Path: forward (+x) up, left (+y) left.
-const DRAW_SPAN = 300;
+// Draw window: full screen, its own canvas. drawSpan = cm across the short side
+// (zoom: wheel / pinch / + -), drawCenter = world point in the middle (pan: right-drag /
+// two fingers). Same axes as Path: forward (+x) up, left (+y) left.
+const dcv = $("drawCv"), dcx = dcv.getContext("2d");
+const SPAN_MIN = 40, SPAN_MAX = 3000;
+let drawSpan = 300, drawOpen = false;
 let drawn = [];                  // raw finger/mouse points, world cm [x, y]
 let waypoints = [];              // simplified
 let drawCenter = { x: 0, y: 0 };
 let follow = null;               // { i } while driving
-function drawK(w, h) { return Math.min(w, h) / DRAW_SPAN; }
+function drawK(w, h) { return Math.min(w, h) / drawSpan; }
 function toScreen(x, y, w, h) { const k = drawK(w, h); return [w / 2 - (y - drawCenter.y) * k, h / 2 - (x - drawCenter.x) * k]; }
 function toWorld(px, py, w, h) { const k = drawK(w, h); return [drawCenter.x - (py - h / 2) / k, drawCenter.y - (px - w / 2) / k]; }
 
@@ -314,23 +313,76 @@ function drawInfo() {
   $("drawClear").classList.toggle("hidden", !!follow);
 }
 
-let drawing = false;
-const evPos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * devicePixelRatio, (e.clientY - r.top) * devicePixelRatio]; };
-cv.addEventListener("pointerdown", (e) => {
-  if (view !== "draw" || follow) return;
-  e.preventDefault(); cv.setPointerCapture(e.pointerId);
-  drawing = true;
-  drawn = [toWorld(...evPos(e), cv.width, cv.height)];
+let drawing = false, prevDrawn = null, prevWp = null;
+const ptrs = new Map();          // active pointers: id -> [px, py] (canvas pixels)
+let gesture = null;              // two-finger pinch / mouse pan
+const evPos = (e) => { const r = dcv.getBoundingClientRect(); return [(e.clientX - r.left) * devicePixelRatio, (e.clientY - r.top) * devicePixelRatio]; };
+function openDraw() {
+  if (!drawn.length && !follow) drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 };
+  const wasOpen = drawOpen;
+  drawOpen = true; $("drawWin").classList.remove("hidden"); $("tabDraw").classList.add("on");
+  drawInfo(); if (!wasOpen) requestAnimationFrame(renderDraw);
+}
+function closeDraw() { drawOpen = false; $("drawWin").classList.add("hidden"); $("tabDraw").classList.remove("on"); }
+// zoom by factor f keeping the world point under screen point (px, py) still
+function zoomAt(f, px, py) {
+  const w = dcv.width, h = dcv.height, before = toWorld(px, py, w, h);
+  drawSpan = Math.max(SPAN_MIN, Math.min(SPAN_MAX, drawSpan * f));
+  const after = toWorld(px, py, w, h);
+  drawCenter = { x: drawCenter.x + before[0] - after[0], y: drawCenter.y + before[1] - after[1] };
+}
+function panBy(dx, dy) {           // screen pixels
+  const k = drawK(dcv.width, dcv.height);
+  drawCenter = { x: drawCenter.x + dy / k, y: drawCenter.y + dx / k };
+}
+function twoFinger() {
+  const [a, b] = [...ptrs.values()];
+  return { mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 };
+}
+dcv.addEventListener("contextmenu", (e) => e.preventDefault());
+dcv.addEventListener("pointerdown", (e) => {
+  e.preventDefault(); dcv.setPointerCapture(e.pointerId);
+  const p = evPos(e);
+  ptrs.set(e.pointerId, p);
+  if (e.pointerType === "mouse" && e.button !== 0) { gesture = { pan: true, last: p }; return; }
+  if (ptrs.size === 2) {                                        // 2nd finger: it was a pinch, not a line
+    if (drawing) { drawing = false; drawn = prevDrawn; waypoints = prevWp; drawInfo(); }
+    gesture = twoFinger(); return;
+  }
+  if (ptrs.size > 2 || follow) return;
+  drawing = true; prevDrawn = drawn; prevWp = waypoints;
+  drawn = [toWorld(...p, dcv.width, dcv.height)];
   waypoints = [];
 });
-cv.addEventListener("pointermove", (e) => {
+dcv.addEventListener("pointermove", (e) => {
+  if (!ptrs.has(e.pointerId)) return;
+  const p = evPos(e);
+  ptrs.set(e.pointerId, p);
+  if (gesture && gesture.pan) { panBy(p[0] - gesture.last[0], p[1] - gesture.last[1]); gesture.last = p; return; }
+  if (gesture && ptrs.size === 2) {
+    const g = twoFinger();
+    panBy(g.mid[0] - gesture.mid[0], g.mid[1] - gesture.mid[1]);
+    zoomAt(gesture.d / g.d, ...g.mid);
+    gesture = g; return;
+  }
   if (!drawing) return;
-  const p = toWorld(...evPos(e), cv.width, cv.height), last = drawn[drawn.length - 1];
-  if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 1) drawn.push(p);
+  const q = toWorld(...p, dcv.width, dcv.height), last = drawn[drawn.length - 1];
+  if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.5) drawn.push(q);
 });
-const endDraw = () => { if (!drawing) return; drawing = false; makeWaypoints(); drawInfo(); };
-cv.addEventListener("pointerup", endDraw);
-cv.addEventListener("pointercancel", endDraw);
+const endPtr = (e) => {
+  ptrs.delete(e.pointerId);
+  if (gesture && (gesture.pan || ptrs.size < 2)) gesture = null;
+  if (!drawing) return;
+  drawing = false; makeWaypoints(); drawInfo();
+};
+dcv.addEventListener("pointerup", endPtr);
+dcv.addEventListener("pointercancel", endPtr);
+dcv.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(Math.exp(e.deltaY * 0.0015), ...evPos(e)); }, { passive: false });
+$("drawIn").onclick = () => zoomAt(1 / 1.4, dcv.width / 2, dcv.height / 2);
+$("drawOut").onclick = () => zoomAt(1.4, dcv.width / 2, dcv.height / 2);
+$("drawCenterBtn").onclick = () => { if (pose) drawCenter = { x: pose.x, y: pose.y }; };
+$("drawClose").onclick = closeDraw;
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && drawOpen) closeDraw(); });
 
 // Driving it: one leg at a time from the robot's REAL pose (moves done / telemetry),
 // so turn and distance errors don't add up.
@@ -455,13 +507,22 @@ $("drawGo").onclick = startFollow;
 $("drawStop").onclick = () => { sendCmd("stop"); endFollow("stopped by you"); };
 $("drawClear").onclick = () => { drawn = []; waypoints = []; drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 }; drawInfo(); };
 
-function drawDraw(w, h) {
+function renderDraw() {
+  if (!drawOpen) return;
+  const w = dcv.width = dcv.clientWidth * devicePixelRatio, h = dcv.height = dcv.clientHeight * devicePixelRatio;
+  dcx.clearRect(0, 0, w, h);
+  drawDraw(dcx, w, h);
+  requestAnimationFrame(renderDraw);
+}
+function drawDraw(cx, w, h) {
   const k = drawK(w, h), dpr = devicePixelRatio;
-  cx.strokeStyle = "#20262e"; cx.lineWidth = 1;                // 50 cm grid
-  const [ox, oy] = toScreen(0, 0, w, h), step = 50 * k;
+  // grid: 10 cm .. 5 m, whatever keeps lines at least ~28 px apart
+  const gridCm = [10, 25, 50, 100, 200, 500].find((g) => g * k >= 28 * dpr) || 1000;
+  cx.strokeStyle = "#20262e"; cx.lineWidth = 1;
+  const [ox, oy] = toScreen(0, 0, w, h), step = gridCm * k;
   for (let gx = ((ox % step) + step) % step; gx < w; gx += step) { cx.beginPath(); cx.moveTo(gx, 0); cx.lineTo(gx, h); cx.stroke(); }
   for (let gy = ((oy % step) + step) % step; gy < h; gy += step) { cx.beginPath(); cx.moveTo(0, gy); cx.lineTo(w, gy); cx.stroke(); }
-  cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText(`grid 50 cm · ${DRAW_SPAN / 100} m across`, 4 * dpr, h - 4 * dpr);
+  cx.fillStyle = "#8b95a3"; cx.font = `${10 * dpr}px system-ui`; cx.fillText(`grid ${gridCm < 100 ? gridCm + " cm" : gridCm / 100 + " m"} · ${(drawSpan / 100).toFixed(drawSpan < 100 ? 1 : 0)} m across`, 6 * dpr, h - 6 * dpr);
   if (drawn.length > 1) {                                       // your line
     cx.strokeStyle = "rgba(242,179,61,.35)"; cx.lineWidth = 6 * dpr; cx.lineCap = "round"; cx.lineJoin = "round";
     cx.beginPath(); drawn.forEach(([x, y], i) => { const [px, py] = toScreen(x, y, w, h); i ? cx.lineTo(px, py) : cx.moveTo(px, py); }); cx.stroke();
@@ -480,9 +541,9 @@ function drawDraw(w, h) {
     cx.strokeStyle = "#4fb3ff"; cx.lineWidth = 2 * dpr; cx.lineCap = "round";
     cx.beginPath(); path.forEach(([x, y], i) => { const p = toScreen(x, y, w, h); i ? cx.lineTo(...p) : cx.moveTo(...p); }); cx.stroke();
   }
-  if (pose) robotArrow(...toScreen(pose.x, pose.y, w, h), pose.hd);
+  if (pose) robotArrow(cx, ...toScreen(pose.x, pose.y, w, h), pose.hd);
 }
-function robotArrow(px, py, hdDeg) {
+function robotArrow(cx, px, py, hdDeg) {
   const a = hdDeg * Math.PI / 180, r = 10 * devicePixelRatio;
   const dir = (ang, len) => [px - Math.sin(ang) * len, py - Math.cos(ang) * len];
   cx.fillStyle = "#e8ecf1";
@@ -490,7 +551,7 @@ function robotArrow(px, py, hdDeg) {
 }
 $("tabTilt").onclick = () => setView("tilt");
 $("tabPath").onclick = () => setView("path");
-$("tabDraw").onclick = () => setView("draw");
+$("tabDraw").onclick = openDraw;
 
 // Path: top-down track since the last Zero, robot = arrow. Start of the run is
 // "up" on screen (x forward), left turns go left. Grid every 50 cm.
@@ -534,7 +595,6 @@ function drawChart() {
   while (tiltHist.length && now - tiltHist[0][0] > 10000) tiltHist.shift();
   cx.clearRect(0, 0, w, h);
   if (view === "path") { drawPath(w, h); requestAnimationFrame(drawChart); return; }
-  if (view === "draw") { drawDraw(w, h); requestAnimationFrame(drawChart); return; }
   const range = 10;                                              // ±10°
   const y = (t) => h / 2 - Math.max(-range, Math.min(range, t)) / range * (h / 2 - 2);
   cx.strokeStyle = "#2a313b"; cx.lineWidth = 1;
