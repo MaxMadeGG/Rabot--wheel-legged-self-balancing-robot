@@ -84,4 +84,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   off, user measured 5-10 cm -> ODOMETRY IS FINE (turns stay < ~100 deg/s, no gyro clipping).
 - Likely cause: a stuck turn -> firmware "moves stopped: can't turn" -> app ENDED the whole path there.
   Fix: "can't turn" in a leg -> re-plan the same leg from the real pose (max 3 tries); last point checked:
-  > 10 cm off -> up to 2 correction legs. Sim test OK. APK built, NOT installed (phone unplugged).
+  > 10 cm off -> up to 2 correction legs. Sim test OK. APK installed 2026-12-09.
