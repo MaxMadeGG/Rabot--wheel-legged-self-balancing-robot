@@ -106,3 +106,15 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - 2026-12-09 SAVED MAPS: "★ Saved" panel (was ★ Paths) has Saved paths + Saved maps. Map = grid string as-is
   (odometry coords from the Zero spot), localStorage `rabotMaps`. Load replaces the current map and fits it on screen.
   Reuse = same start spot + direction, Zero, then Load (Zero clears the map, so load AFTER zeroing). Sim test OK.
+
+## 2026-12-09 — step 2: map keeps Rabot's position right ("localisation")
+- pose = CORRECTED pose (corr {dx,dy,dth} on top of odometry, localStorage `rabotCorr`); rawPose = robot's own.
+  Everything (follow, Path, Draw, map) uses pose. Zero / Clear map / Load map reset corr to 0.
+- Laser rays are HELD (mapRay) until 20 hits or 8 s, then localise(): try shifts +-20 cm (2.5 steps) x +-8 deg (2 steps),
+  refine 1 cm / 0.5 deg; score = hits on a "near wall" field (wall 1, next 0.6, 2 away 0.25) minus a small penalty
+  for big changes. Accept if score >= 0.45 n AND better than no change by >= 0.2 n. Then the held rays go into the map
+  at the corrected pose (so a scan is never matched against itself). Needs >= 30 wall cells, else rays map directly.
+- Sim (room + box, odometry drifted 12 cm / -8 / +5 deg): position back to 1-4 cm; heading only partly (0-5 deg left);
+  no-drift control: no false corrections (with the 0.2 n rule; 0.12 n gave a 4 cm false fix). Log: "map: position fixed by ..".
+- Limits: only small drift (+-20 cm, +-8 deg per match); carried somewhere else = not found (needs global relocalisation).
+- Firmware (2026-12-09, needs flashing): heading no longer resets after a fall + stand up (x, y were already kept).

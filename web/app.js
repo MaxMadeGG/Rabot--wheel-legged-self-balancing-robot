@@ -175,7 +175,7 @@ function handleLine(line) {
     if (up !== null) $("tUp").textContent = up < 0 ? "clear" : (up / 10).toFixed(0) + " cm";
     const x = num(line, "x"), y = num(line, "y"), hd = num(line, "hd");
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
-    if (!isIdle && front !== null && pose && x !== null) mapUpdate(pose, front, tilt);
+    if (!isIdle && front !== null && pose && x !== null) mapRay(front, tilt);
     if (isIdle && stateText === "balancing") setState("stopped");
     else if (!isIdle && !/crouch|standing|battery|moving/.test(stateText)) setState("balancing");
     return;
@@ -197,7 +197,7 @@ function handleLine(line) {
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
     if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
   }
-  else if (/^odo zeroed/.test(line)) { path.length = 0; if (mapCells.size) { mapClear(); log("new zero: map cleared"); } }
+  else if (/^odo zeroed/.test(line)) { path.length = 0; if (mapCells.size) { mapClear(); log("new zero: map cleared"); } else setCorr({ dx: 0, dy: 0, dth: 0 }); }
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
   else if (/^crouching\.\.\./.test(line)) setState("crouching…");
   else if (/^standing up/.test(line)) setState("standing up…");
@@ -215,9 +215,19 @@ function setDuck(on) { $("duckBtn").classList.toggle("on", on); $("duckBtn").tex
 // ---------------------------------------------------------------- position (odometry)
 // telemetry "x <cm> y <cm> hd <deg>"; + heading = left turn. Path kept for the Path view.
 const path = [];                               // [x, y]
-let pose = null;
-function showPos(x, y, hd) {
-  pose = { x, y, hd };
+let pose = null;                 // CORRECTED pose (odometry + map correction): everything uses this
+let rawPose = null;              // what the robot says (odometry only)
+// map correction (step 2, "SLAM"): world = rotate(raw, dth) + (dx, dy), heading + dth
+let corr = { dx: 0, dy: 0, dth: 0 };
+try { corr = JSON.parse(localStorage.rabotCorr) || corr; } catch { /* none */ }
+function applyCorr(x, y, hd) {
+  const t = corr.dth * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  return { x: c * x - s * y + corr.dx, y: s * x + c * y + corr.dy, hd: hd + corr.dth };
+}
+function showPos(rx, ry, rhd) {
+  rawPose = { x: rx, y: ry, hd: rhd };
+  pose = applyCorr(rx, ry, rhd);
+  const { x, y, hd } = pose;
   $("tPos").textContent = `x ${x.toFixed(0)}  y ${y.toFixed(0)} cm · ${hd.toFixed(0)}°`;
   const last = path[path.length - 1];
   if (!last || Math.hypot(x - last[0], y - last[1]) > 1) path.push([x, y]);
@@ -274,9 +284,7 @@ function bump(x, y, d) {
   const k = cellKey(x, y), v = (mapCells.get(k) || 0) + d;
   mapCells.set(k, Math.max(L_MIN, Math.min(L_MAX, v)));
 }
-function mapUpdate(p, front, tilt) {
-  if (tilt === null || Math.abs(tilt) > 6) return;   // (only full telemetry lines = balancing) leaning = laser may see the floor
-  if (front > 0 && front < 60) return;                               // floor / own wheel
+function mapUpdate(p, front) {    // p = corrected pose of that reading (filters are in mapRay)
   const a = p.hd * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const ox = p.x + c * LASER_FWD, oy = p.y + s * LASER_FWD;
   const hit = front > 0 && front <= MAX_MM, d = hit ? front / 10 : FREE_NONE;
@@ -288,7 +296,83 @@ function mapUpdate(p, front, tilt) {
   if (hit) bump(ox + c * d, oy + s * d, L_HIT);
   mapDirty = true;
 }
-function mapClear() { mapCells.clear(); mapDirty = true; saveMap(); }
+function mapClear() { mapCells.clear(); rays.length = 0; mapDirty = true; setCorr({ dx: 0, dy: 0, dth: 0 }); saveMap(); }
+function setCorr(c) {
+  corr = c; localStorage.rabotCorr = JSON.stringify(c);
+  if (rawPose) showPos(rawPose.x, rawPose.y, rawPose.hd);
+}
+
+// ---- step 2: keep Rabot on its map ("localisation")
+// Laser rays are held back for a few seconds. Once there are enough hits, try small
+// shifts/turns of Rabot's pose (+-20 cm, +-8 deg): the one that puts the most hits on
+// walls ALREADY on the map wins, if it is clearly better than no change. That fixes the
+// drift of the wheels/gyro. Then the held rays go into the map at the corrected pose.
+// (Rays are held back so a scan isn't matched against itself.)
+const rays = [];                 // { raw: {x,y,hd}, front, at }
+const MATCH_HITS = 20, MATCH_MIN = 12, RAY_HOLD_MS = 8000, MIN_WALLS = 30;
+const SEARCH_CM = 20, SEARCH_DEG = 8;
+let lastMatch = null;            // { at, cm, deg }
+function mapRay(front, tilt) {
+  if (tilt === null || Math.abs(tilt) > 6) return;   // leaning = laser may see the floor
+  if (front > 0 && front < 60) return;               // floor / own wheel
+  rays.push({ raw: { ...rawPose }, front, at: Date.now() });
+  let walls = 0; for (const v of mapCells.values()) if (v > L_WALL && ++walls >= MIN_WALLS) break;
+  if (walls < MIN_WALLS) { flushRays(); return; }    // nothing to match against yet: just map
+  const hits = rays.filter((r) => r.front > 0 && r.front <= MAX_MM).length;
+  if (hits >= MATCH_HITS || Date.now() - rays[0].at > RAY_HOLD_MS) { localise(); flushRays(); }
+}
+function flushRays() {
+  for (const r of rays) mapUpdate(applyCorr(r.raw.x, r.raw.y, r.raw.hd), r.front);
+  rays.length = 0;
+}
+function hitPoint(r) {            // world cm of the laser hit, with the current correction
+  const p = applyCorr(r.raw.x, r.raw.y, r.raw.hd), a = p.hd * Math.PI / 180, d = LASER_FWD + r.front / 10;
+  return [p.x + Math.cos(a) * d, p.y + Math.sin(a) * d];
+}
+function localise() {
+  const pts = rays.filter((r) => r.front > 0 && r.front <= MAX_MM).map(hitPoint);
+  if (pts.length < MATCH_MIN || !pose) return;
+  // "near a wall" field: wall cell 1, next to one 0.6, two away 0.25
+  const field = new Map();
+  const put = (i, j, w) => { const k = i + "," + j; if ((field.get(k) || 0) < w) field.set(k, w); };
+  mapCells.forEach((v, k) => {
+    if (v <= L_WALL) return;
+    const [i, j] = k.split(",").map(Number);
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      const m = Math.max(Math.abs(a), Math.abs(b)); put(i + a, j + b, m === 0 ? 1 : m === 1 ? 0.6 : 0.25);
+    }
+  });
+  const cx0 = pose.x, cy0 = pose.y, n = pts.length;
+  const score = (tx, ty, tth) => {
+    const t = tth * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    let sum = 0;
+    for (const [x, y] of pts) {
+      const ux = x - cx0, uy = y - cy0;
+      sum += field.get(cellKey(c * ux - s * uy + cx0 + tx, s * ux + c * uy + cy0 + ty)) || 0;
+    }
+    return sum - 0.02 * n * (Math.hypot(tx, ty) / 5 + Math.abs(tth) / 5);   // prefer small changes
+  };
+  const base = score(0, 0, 0);
+  let best = { s: base, tx: 0, ty: 0, tth: 0 };
+  for (let tth = -SEARCH_DEG; tth <= SEARCH_DEG; tth += 2)
+    for (let tx = -SEARCH_CM; tx <= SEARCH_CM; tx += 2.5)
+      for (let ty = -SEARCH_CM; ty <= SEARCH_CM; ty += 2.5) {
+        const v = score(tx, ty, tth); if (v > best.s) best = { s: v, tx, ty, tth };
+      }
+  const coarse = { ...best };                                   // refine around the winner
+  for (let tth = coarse.tth - 1; tth <= coarse.tth + 1; tth += 0.5)
+    for (let tx = coarse.tx - 2; tx <= coarse.tx + 2; tx += 1)
+      for (let ty = coarse.ty - 2; ty <= coarse.ty + 2; ty += 1) {
+        const v = score(tx, ty, tth); if (v > best.s) best = { s: v, tx, ty, tth };
+      }
+  // accept only a clear, confident match
+  if (best.s < 0.45 * n || best.s - base < 0.2 * n || (!best.tx && !best.ty && !best.tth)) return;
+  const t = best.tth * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  const ux = corr.dx - cx0, uy = corr.dy - cy0;
+  setCorr({ dx: c * ux - s * uy + cx0 + best.tx, dy: s * ux + c * uy + cy0 + best.ty, dth: corr.dth + best.tth });
+  lastMatch = { at: Date.now(), cm: Math.hypot(best.tx, best.ty), deg: best.tth };
+  log(`map: position fixed by ${lastMatch.cm.toFixed(0)} cm, ${best.tth.toFixed(1)}°`);
+}
 function saveMap() {
   if (!mapDirty) return; mapDirty = false;
   const cells = []; mapCells.forEach((v, k) => { if (Math.abs(v) > 0.2) cells.push(k + "," + v.toFixed(2)); });
@@ -683,7 +767,7 @@ function renderMaps() {
     sub.textContent = `${wallCount(m.cells)} wall spots · ${new Date(m.at).toLocaleDateString()}`; name.appendChild(sub);
     const load = document.createElement("button"); load.textContent = "Load";
     load.onclick = () => {
-      mapCells.clear();
+      mapCells.clear(); rays.length = 0; setCorr({ dx: 0, dy: 0, dth: 0 });   // map is from the Zero spot
       for (const t of m.cells.split(";")) { const [a, b, v] = t.split(",").map(Number); if (!isNaN(v)) mapCells.set(a + "," + b, v); }
       mapDirty = true; saveMap();
       const mb = mapBounds();                                    // fit it on screen
