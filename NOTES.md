@@ -101,4 +101,5 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   A Rabot reboot also resets odometry to 0 without telling: then the old map is misaligned (Clear it).
 - Sim test: 2 x 1.5 m room + 30 cm box, scans at 2 spots -> walls + box in the right places, warning OK.
 - Dev: capturePage fails when the laptop screen is off -> export the canvas: test returns dcv.toDataURL(), decode it.
+- APK installed 2026-12-09.
 - NEXT (step 2): match laser hits against known walls to correct drift (real SLAM).
