@@ -129,3 +129,8 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - After a fall (+ armed again) the app logs "it fell, so it may be lost: press 📍 Find me".
 - Sim: odometry 1.8 m / 95 deg off -> found within ~4 cm / 0-4 deg, 3/3 runs, ~20 ms (5 x 3 m room, 250 spots).
 - APK installed 2026-12-09.
+- 2026-12-09 REAL Find me test FAILED (user moved Rabot 2 m, "map completely unsynced"). Bug: a FAILED Find me still
+  flushed its scan into the map at the wrong pose. Fix: LOST state = map paused (mapRay drops rays). Set by a fall,
+  a failed Find me, or wheels > 15 rad/s for 2 lines (lifted/carried while armed). Cleared by a good Find me,
+  Zero, Clear map, Load map. Draw text "⚠ lost — map paused, press 📍 Find me" (Find me button turns green).
+  Find me messages now show scores: best %, next-best %, here %, hits. Sim: fail case leaves map untouched. APK built.
