@@ -88,3 +88,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - 2026-12-09 "Drive it does nothing" on the phone: user drew a ~20 cm triangle zoomed in to 0.4 m -> 1 point at Rabot
   -> "done" at once, and the message was in the log hidden under the Draw window. Now: log lines show in the Draw
   window's text for 4 s; a drawing under 15 cm of driving says "too small to drive" and Drive it is disabled.
+- 2026-12-09 after the firmware turn-push fix (see selfBalancingRobot NOTES): drawn paths from the phone end "pretty good" (user).
