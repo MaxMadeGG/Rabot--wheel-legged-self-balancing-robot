@@ -69,4 +69,5 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Zoom: mouse wheel / 2-finger pinch / − + buttons (40 cm .. 30 m across, around the cursor/fingers).
   Pan: right- or middle-drag / 2 fingers. ⌖ = centre on Rabot. Grid adapts (10 cm .. 5 m).
 - A 2nd finger landing while drawing cancels that stroke (restores the old line) and becomes a pinch.
+- APK built + INSTALLED on the phone 2026-12-09 (pinch zoom not yet tried by user).
 - setView("draw") still works (opens the window), so dev/drawtest.js and avoidtest.js are unchanged.
