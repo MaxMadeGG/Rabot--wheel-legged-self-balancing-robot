@@ -311,6 +311,7 @@ function drawInfo() {
   $("drawGo").textContent = follow ? "driving…" : "▶ Drive it";
   $("drawStop").classList.toggle("hidden", !follow);
   $("drawClear").classList.toggle("hidden", !!follow);
+  if ($("pathSave")) $("pathSave").disabled = !waypoints.length || !!follow;
 }
 
 let drawing = false, prevDrawn = null, prevWp = null;
@@ -504,6 +505,71 @@ function endFollow(why) {
   drawInfo();
 }
 $("drawGo").onclick = startFollow;
+
+// ---------------------------------------------------------------- saved paths (localStorage)
+// Stored RELATIVE to Rabot's pose when saved (a = forward cm, b = left cm), so loading
+// puts the same shape in front of Rabot wherever it is now.
+function loadSaved() { try { return JSON.parse(localStorage.rabotPaths || "[]"); } catch { return []; } }
+function storeSaved(list) { localStorage.rabotPaths = JSON.stringify(list); }
+const refPose = () => pose || { x: 0, y: 0, hd: 0 };
+function toRobot([x, y], r) {
+  const t = r.hd * Math.PI / 180, dx = x - r.x, dy = y - r.y;
+  return [+(dx * Math.cos(t) + dy * Math.sin(t)).toFixed(1), +(-dx * Math.sin(t) + dy * Math.cos(t)).toFixed(1)];
+}
+function fromRobot([a, b], r) {
+  const t = r.hd * Math.PI / 180;
+  return [r.x + a * Math.cos(t) - b * Math.sin(t), r.y + a * Math.sin(t) + b * Math.cos(t)];
+}
+function renderSaved() {
+  const list = loadSaved(), box = $("pathsList");
+  $("pathSave").disabled = !waypoints.length || !!follow;
+  $("pathsBtn").textContent = `★ Paths${list.length ? " (" + list.length + ")" : ""}`;
+  box.innerHTML = list.length ? "" : '<p class="hint">nothing saved yet</p>';
+  list.forEach((p, i) => {
+    const row = document.createElement("div"); row.className = "pitem";
+    const name = document.createElement("div"); name.className = "pname"; name.textContent = p.name;
+    const sub = document.createElement("small");
+    sub.textContent = `${(p.len / 100).toFixed(1)} m · ${new Date(p.at).toLocaleDateString()}`; name.appendChild(sub);
+    const load = document.createElement("button"); load.textContent = "Load";
+    load.onclick = () => {
+      if (follow) return;
+      const r = refPose();
+      drawn = p.pts.map((q) => fromRobot(q, r));
+      makeWaypoints(); drawInfo();
+      const xs = drawn.map((q) => q[0]), ys = drawn.map((q) => q[1]);           // fit it on screen
+      drawCenter = { x: (Math.min(...xs, r.x) + Math.max(...xs, r.x)) / 2, y: (Math.min(...ys, r.y) + Math.max(...ys, r.y)) / 2 };
+      const ext = Math.max(Math.max(...xs, r.x) - Math.min(...xs, r.x), Math.max(...ys, r.y) - Math.min(...ys, r.y));
+      drawSpan = Math.max(SPAN_MIN, Math.min(SPAN_MAX, ext * 1.3 + 40));
+      $("pathsPanel").classList.add("hidden");
+      log(`loaded path "${p.name}"`);
+    };
+    const del = document.createElement("button"); del.className = "del"; del.textContent = "🗑";
+    del.title = "delete";
+    del.onclick = () => {                                       // two taps: 🗑 then "Delete?"
+      if (!del.classList.contains("sure")) {
+        del.classList.add("sure"); del.textContent = "Delete?";
+        setTimeout(() => { if (del.isConnected) { del.classList.remove("sure"); del.textContent = "🗑"; } }, 3000);
+        return;
+      }
+      const l = loadSaved(); l.splice(i, 1); storeSaved(l); renderSaved();
+    };
+    row.append(name, load, del); box.appendChild(row);
+  });
+}
+$("pathsBtn").onclick = () => { $("pathsPanel").classList.toggle("hidden"); renderSaved(); };
+$("pathsClose").onclick = () => $("pathsPanel").classList.add("hidden");
+$("pathSave").onclick = () => {
+  if (!waypoints.length) return;
+  const list = loadSaved(), r = refPose();
+  const name = $("pathName").value.trim() || `Path ${list.length + 1}`;
+  const pts = []; for (const q of drawn) { const l = pts[pts.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) >= 2) pts.push(q); }
+  if (pts[pts.length - 1] !== drawn[drawn.length - 1]) pts.push(drawn[drawn.length - 1]);
+  list.unshift({ name, at: Date.now(), len: Math.round(pathLen(waypoints)), pts: pts.map((q) => toRobot(q, r)) });
+  storeSaved(list); $("pathName").value = ""; $("pathName").blur(); renderSaved();
+  log(`saved path "${name}"`);
+};
+$("pathName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("pathSave").click(); });
+renderSaved();
 $("drawStop").onclick = () => { sendCmd("stop"); endFollow("stopped by you"); };
 $("drawClear").onclick = () => { drawn = []; waypoints = []; drawCenter = pose ? { x: pose.x, y: pose.y } : { x: 0, y: 0 }; drawInfo(); };
 

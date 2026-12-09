@@ -71,3 +71,10 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - A 2nd finger landing while drawing cancels that stroke (restores the old line) and becomes a pinch.
 - APK built + INSTALLED on the phone 2026-12-09 (pinch zoom not yet tried by user).
 - setView("draw") still works (opens the window), so dev/drawtest.js and avoidtest.js are unchanged.
+
+## 2026-12-09 — Saved paths
+- Draw window: "★ Paths (n)" opens a panel: name + "Save this line", list with Load / 🗑 (tap twice: "Delete?").
+- localStorage `rabotPaths` = [{name, at, len, pts}] (per device: PC and phone have their own lists).
+- pts are RELATIVE to Rabot's pose when saved ([forward cm, left cm]); Load maps them onto Rabot's CURRENT
+  pose (no pose = origin, heading 0) and zooms to fit. So a saved shape is always driven "from here".
+- Sim test 2026-12-09: L saved at (0,0,0°), loaded at (100,50,90°) -> ends at (50,150). OK. APK installed.
