@@ -78,3 +78,10 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - pts are RELATIVE to Rabot's pose when saved ([forward cm, left cm]); Load maps them onto Rabot's CURRENT
   pose (no pose = origin, heading 0) and zooms to fit. So a saved shape is always driven "from here".
 - Sim test 2026-12-09: L saved at (0,0,0°), loaded at (100,50,90°) -> ends at (50,150). OK. APK installed.
+
+## 2026-12-09 — "ended 1 m from start" on a there-and-back path
+- Real tests (bridge, COM6): standing still 30 s = gyro drift ~0; `!go 60 / !turn 180 / !go 60` x2: odometry said 8-16 cm
+  off, user measured 5-10 cm -> ODOMETRY IS FINE (turns stay < ~100 deg/s, no gyro clipping).
+- Likely cause: a stuck turn -> firmware "moves stopped: can't turn" -> app ENDED the whole path there.
+  Fix: "can't turn" in a leg -> re-plan the same leg from the real pose (max 3 tries); last point checked:
+  > 10 cm off -> up to 2 correction legs. Sim test OK. APK installed.

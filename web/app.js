@@ -454,12 +454,29 @@ function followDone() {
   }
   else if (follow.mode === "passturn") setTimeout(checkPass, 700);
   else if (follow.mode === "pass") setTimeout(followLeg, 300);
-  else { follow.i++; follow.detours = 0; setTimeout(followLeg, 300); }
+  else {
+    // last point: make sure Rabot really got there (a short turn = off by a few cm per metre)
+    const last = follow.i === waypoints.length - 1, [tx, ty] = waypoints[follow.i];
+    if (last && pose && Math.hypot(tx - pose.x, ty - pose.y) > END_TOL && (follow.endFix || 0) < 2) {
+      follow.endFix = (follow.endFix || 0) + 1;
+      log(`end point ${Math.hypot(tx - pose.x, ty - pose.y).toFixed(0)} cm off — correcting`);
+      setTimeout(followLeg, 500); return;
+    }
+    follow.i++; follow.detours = 0; follow.retries = 0; setTimeout(followLeg, 300);
+  }
 }
+const END_TOL = 10, MAX_RETRIES = 3;
 function followStopped(why) {
   if (!follow) return;
   follow.going = false;
   if (follow.blocked) { follow.blocked = false; setTimeout(startDetour, 300); }
+  else if (/can't turn/.test(why) && (follow.retries || 0) < MAX_RETRIES) {
+    // a turn got stuck (crumbs, rug edge): used to end the whole path right there.
+    // Re-plan the same leg from where Rabot really is now.
+    follow.retries = (follow.retries || 0) + 1;
+    log(`turn got stuck — trying again (${follow.retries}/${MAX_RETRIES})`);
+    setTimeout(follow.mode === "leg" ? followLeg : () => endFollow(why), 1000);
+  }
   else endFollow(why);
 }
 function startDetour() {
