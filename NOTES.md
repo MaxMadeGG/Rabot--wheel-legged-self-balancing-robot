@@ -85,3 +85,6 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Likely cause: a stuck turn -> firmware "moves stopped: can't turn" -> app ENDED the whole path there.
   Fix: "can't turn" in a leg -> re-plan the same leg from the real pose (max 3 tries); last point checked:
   > 10 cm off -> up to 2 correction legs. Sim test OK. APK installed 2026-12-09.
+- 2026-12-09 "Drive it does nothing" on the phone: user drew a ~20 cm triangle zoomed in to 0.4 m -> 1 point at Rabot
+  -> "done" at once, and the message was in the log hidden under the Draw window. Now: log lines show in the Draw
+  window's text for 4 s; a drawing under 15 cm of driving says "too small to drive" and Drive it is disabled.

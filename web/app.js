@@ -300,14 +300,24 @@ function makeWaypoints() {
   waypoints = out.slice(0, MAX_WP);
 }
 function pathLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+// how far Rabot would really drive (from where it is now)
+function driveLen() {
+  if (!waypoints.length) return 0;
+  return (pose ? Math.hypot(waypoints[0][0] - pose.x, waypoints[0][1] - pose.y) : 0) + pathLen(waypoints);
+}
+const MIN_DRIVE = 15;            // cm: anything smaller does nothing (legs < 8-10 cm are skipped)
+let drawMsg = "", drawMsgUntil = 0;
 function drawInfo() {
   const el = $("drawText");
-  if (follow) el.textContent = follow.mode === "leg" || !follow.mode
+  const small = waypoints.length > 0 && driveLen() < MIN_DRIVE;
+  if (Date.now() < drawMsgUntil) el.textContent = drawMsg;     // last log line, so it isn't hidden
+  else if (follow) el.textContent = follow.mode === "leg" || !follow.mode
     ? `driving point ${follow.i + 1} / ${waypoints.length}`
     : `going around an obstacle (point ${follow.i + 1} / ${waypoints.length})`;
-  else if (waypoints.length) el.textContent = `${waypoints.length} points, ${(pathLen(waypoints) / 100).toFixed(1)} m`;
+  else if (small) el.textContent = `too small to drive (${driveLen().toFixed(0)} cm) — zoom out, draw bigger`;
+  else if (waypoints.length) el.textContent = `${waypoints.length} point${waypoints.length > 1 ? "s" : ""}, ${(driveLen() / 100).toFixed(1)} m`;
   else el.textContent = "draw a line from Rabot with your finger";
-  $("drawGo").disabled = !waypoints.length || !!follow;
+  $("drawGo").disabled = !waypoints.length || small || !!follow;
   $("drawGo").textContent = follow ? "driving…" : "▶ Drive it";
   $("drawStop").classList.toggle("hidden", !follow);
   $("drawClear").classList.toggle("hidden", !!follow);
@@ -769,5 +779,8 @@ function log(t) {
   const lines = el.textContent.split("\n");
   if (lines.length > 200) el.textContent = lines.slice(-200).join("\n");
   el.scrollTop = el.scrollHeight;
+  try {                                                         // the Draw window covers the log
+    if (drawOpen) { drawMsg = t; drawMsgUntil = Date.now() + 4000; drawInfo(); setTimeout(drawInfo, 4100); }
+  } catch { /* called before the draw code is set up */ }
 }
 log(transport ? "ready — press Connect" : "no Bluetooth serial support in this browser");
