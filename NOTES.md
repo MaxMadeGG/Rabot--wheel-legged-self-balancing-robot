@@ -128,4 +128,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   so the end pose = found pose, then the local localise() fine-tunes. Then the rays go into the map.
 - After a fall (+ armed again) the app logs "it fell, so it may be lost: press 📍 Find me".
 - Sim: odometry 1.8 m / 95 deg off -> found within ~4 cm / 0-4 deg, 3/3 runs, ~20 ms (5 x 3 m room, 250 spots).
-- APK built, NOT installed yet (phone unplugged).
+- APK installed 2026-12-09.
