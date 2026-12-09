@@ -118,3 +118,13 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   no-drift control: no false corrections (with the 0.2 n rule; 0.12 n gave a 4 cm false fix). Log: "map: position fixed by ..".
 - Limits: only small drift (+-20 cm, +-8 deg per match); carried somewhere else = not found (needs global relocalisation).
 - Firmware (2026-12-09, needs flashing): heading no longer resets after a fall + stand up (x, y were already kept).
+
+## 2026-12-09 — "📍 Find me" (global relocalisation)
+- Real wander test (user screenshot): lost by ~4-5 m after 2 FALLS (not picked up). Falls wreck the gyro heading
+  (it only measures yaw while upright) -> everything after is rotated around the fall spot.
+- Find me (Draw window): `!turn 360`, ALL rays held (findMe.rays, not mapped), on "moves done" (or can't turn):
+  every seen-FREE cell (10 cm) x 0..356 deg (4) scored on a Float32Array wall field; best must be >= 50% of hits,
+  >= 1.12x the best pose > 60 cm / 30 deg away (look-alike check), and better than the current pose; then corr set
+  so the end pose = found pose, then the local localise() fine-tunes. Then the rays go into the map.
+- After a fall (+ armed again) the app logs "it fell, so it may be lost: press 📍 Find me".
+- Sim: odometry 1.8 m / 95 deg off -> found within ~4 cm / 0-4 deg, 3/3 runs, ~20 ms (5 x 3 m room, 250 spots).

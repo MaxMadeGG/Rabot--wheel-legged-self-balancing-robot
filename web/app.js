@@ -182,10 +182,15 @@ function handleLine(line) {
   }
   // events
   log(line);
-  if (/^armed/.test(line)) { balancing = true; setState("balancing"); }
+  if (/^armed/.test(line)) {
+    balancing = true; setState("balancing");
+    if (fellLost) { fellLost = false; setTimeout(() => log("it fell, so it may be lost: press 📍 Find me (in Draw)"), 1500); }
+  }
   else if (/^(fallen|stopped)|BATTERY EMPTY|encoder dead|MPU fail/.test(line)) {   // not "moves stopped"
     balancing = false; setState(/fallen/.test(line) ? "fallen" : "stopped"); setWander(false);
     if (follow) endFollow("robot " + (/fallen/.test(line) ? "fell" : "stopped"));
+    if (findMe) finishFindMe(false);
+    if (/fallen/.test(line) && mapCells.size) fellLost = true;
   }
   else if (/^wander ON/.test(line)) setWander(true);
   else if (/^wander off/.test(line)) setWander(false);
@@ -195,7 +200,8 @@ function handleLine(line) {
     // "moves done: odo x 4.9 cm  y -3.2 cm  heading 366.8 deg ..." = exact pose for the next leg
     const x = num(line, "x"), y = num(line, "y"), hd = num(line, "heading");
     if (x !== null && y !== null && hd !== null) showPos(x, y, hd);
-    if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
+    if (findMe) finishFindMe(/done/.test(line) || /can't turn/.test(line));
+    else if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
   }
   else if (/^odo zeroed/.test(line)) { path.length = 0; if (mapCells.size) { mapClear(); log("new zero: map cleared"); } else setCorr({ dx: 0, dy: 0, dth: 0 }); }
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
@@ -207,6 +213,7 @@ function handleLine(line) {
 }
 
 let stateText = "—";
+let fellLost = false;
 function setState(s) { stateText = s; $("tState").textContent = s; }
 function setWander(on) { $("wanderBtn").classList.toggle("on", on); $("wanderBtn").textContent = on ? "Wander ON" : "Wander"; }
 // auto-duck starts ON after every robot reset; 'u' toggles and the robot answers "auto-duck on/off"
@@ -315,6 +322,7 @@ let lastMatch = null;            // { at, cm, deg }
 function mapRay(front, tilt) {
   if (tilt === null || Math.abs(tilt) > 6) return;   // leaning = laser may see the floor
   if (front > 0 && front < 60) return;               // floor / own wheel
+  if (findMe) { findMe.rays.push({ raw: { ...rawPose }, front }); return; }   // held for the global search
   rays.push({ raw: { ...rawPose }, front, at: Date.now() });
   let walls = 0; for (const v of mapCells.values()) if (v > L_WALL && ++walls >= MIN_WALLS) break;
   if (walls < MIN_WALLS) { flushRays(); return; }    // nothing to match against yet: just map
@@ -417,6 +425,92 @@ function crossesWall(pts) {
   }
   return false;
 }
+// ---- "Find me": global relocalisation (after a fall, or carried somewhere)
+// Spin once (!turn 360) holding every laser ray, then try EVERY free spot of the map
+// (10 cm) x every direction (4 deg): the pose where the most hits land on known walls
+// wins, if it's clearly better than the best pose somewhere else (no look-alike spot).
+let findMe = null;               // { rays: [] } while the scan runs
+function startFindMe() {
+  if (!connected) { log("connect first"); return; }
+  if (follow || findMe) return;
+  let walls = 0; for (const v of mapCells.values()) if (v > L_WALL) walls++;
+  if (walls < MIN_WALLS) { log("map too empty to search: scan a few spots first"); return; }
+  flushRays();
+  findMe = { rays: [] };
+  sendCmd("turn 360"); log("finding myself: one slow turn…");
+  drawInfo();
+}
+function finishFindMe(ok) {
+  const f = findMe; findMe = null;
+  if (!f) return;
+  if (ok) globalLocalise(f.rays);
+  rays.push(...f.rays.map((r) => ({ ...r, at: Date.now() })));
+  flushRays(); drawInfo();
+}
+function globalLocalise(rs) {
+  const hitsR = rs.filter((r) => r.front > 0 && r.front <= MAX_MM);
+  if (hitsR.length < 15 || !rawPose) { log(`find me: only ${hitsR.length} wall readings, not enough (more walls within 1.2 m?)`); return; }
+  // hits in Rabot's own frame at the END of the scan (it turned on the spot)
+  const e = rawPose, eh = e.hd * Math.PI / 180, ce = Math.cos(-eh), se = Math.sin(-eh);
+  const local = hitsR.map((r) => {
+    const a = r.raw.hd * Math.PI / 180, d = LASER_FWD + r.front / 10;
+    const wx = r.raw.x + Math.cos(a) * d - e.x, wy = r.raw.y + Math.sin(a) * d - e.y;
+    return [ce * wx - se * wy, se * wx + ce * wy];
+  });
+  // field on a flat grid over the walls (+1.3 m)
+  const b = mapBounds(); if (!b) return;
+  const C = MAP_CELL, x0 = Math.floor((b.minX - 130) / C), y0 = Math.floor((b.minY - 130) / C);
+  const W = Math.ceil((b.maxX + 130) / C) - x0, H = Math.ceil((b.maxY + 130) / C) - y0;
+  const field = new Float32Array(W * H);
+  mapCells.forEach((v, k) => {
+    if (v <= L_WALL) return;
+    const [i, j] = k.split(",").map(Number);
+    for (let a = -2; a <= 2; a++) for (let c = -2; c <= 2; c++) {
+      const ii = i + a - x0, jj = j + c - y0; if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+      const m = Math.max(Math.abs(a), Math.abs(c)), w = m === 0 ? 1 : m === 1 ? 0.6 : 0.25;
+      if (field[ii * H + jj] < w) field[ii * H + jj] = w;
+    }
+  });
+  const scoreAt = (X, Y, th) => {
+    const c = Math.cos(th), s = Math.sin(th); let sum = 0;
+    for (const [lx, ly] of local) {
+      const ii = Math.floor((X + c * lx - s * ly) / C) - x0, jj = Math.floor((Y + s * lx + c * ly) / C) - y0;
+      if (ii >= 0 && jj >= 0 && ii < W && jj < H) sum += field[ii * H + jj];
+    }
+    return sum;
+  };
+  // candidates: cells the laser has seen as FREE floor, every 10 cm
+  const cands = [];
+  mapCells.forEach((v, k) => {
+    if (v > -0.3) return;
+    const [i, j] = k.split(",").map(Number);
+    if ((i & 1) || (j & 1)) return;
+    cands.push([(i + 0.5) * C, (j + 0.5) * C]);
+  });
+  const t0 = performance.now(), res = [];
+  for (const [X, Y] of cands)
+    for (let deg = 0; deg < 360; deg += 4) {
+      const v = scoreAt(X, Y, deg * Math.PI / 180);
+      if (v > 0.35 * local.length) res.push([v, X, Y, deg]);
+    }
+  res.sort((p, q) => q[0] - p[0]);
+  if (!res.length) { log("find me: this spot doesn't match the map"); return; }
+  const [bs, bx, by, bd] = res[0];
+  // best look-alike elsewhere (> 60 cm or > 30 deg away)
+  const other = res.find(([, x, y, d]) => Math.hypot(x - bx, y - by) > 60 || Math.abs(((d - bd + 540) % 360) - 180) > 30);
+  const now = applyCorr(e.x, e.y, e.hd), cur = scoreAt(now.x, now.y, now.hd * Math.PI / 180);
+  const ms = (performance.now() - t0).toFixed(0);
+  if (bs < 0.5 * local.length) { log(`find me: no good match (${(100 * bs / local.length).toFixed(0)}%)`); return; }
+  if (other && bs < 1.12 * other[0]) { log(`find me: two places look alike — scan somewhere less symmetric`); return; }
+  if (bs < cur * 1.05) { log("find me: I was already in the right place ✓"); return; }
+  // corr so that applyCorr(raw end pose) = (bx, by, bd)
+  const dth = bd - e.hd, t = dth * Math.PI / 180;
+  setCorr({ dx: bx - (Math.cos(t) * e.x - Math.sin(t) * e.y), dy: by - (Math.sin(t) * e.x + Math.cos(t) * e.y), dth });
+  log(`find me: found! moved ${Math.hypot(bx - now.x, by - now.y).toFixed(0)} cm, turned ${(((bd - now.hd) % 360 + 540) % 360 - 180).toFixed(0)}° (${ms} ms, ${cands.length} spots)`);
+  // fine-tune with the local matcher
+  rays.length = 0; rays.push(...rs.map((r) => ({ ...r, at: Date.now() }))); localise(); rays.length = 0;
+}
+$("findBtn").onclick = startFindMe;
 $("scanBtn").onclick = () => {
   if (!connected) { log("connect first"); return; }
   if (follow) return;
@@ -487,7 +581,9 @@ function drawInfo() {
   $("drawGo").textContent = follow ? "driving…" : "▶ Drive it";
   $("drawStop").classList.toggle("hidden", !follow);
   $("drawClear").classList.toggle("hidden", !!follow);
-  $("scanBtn").disabled = !!follow;
+  $("scanBtn").disabled = !!follow || !!findMe;
+  $("findBtn").disabled = !!follow || !!findMe;
+  if (findMe && Date.now() >= drawMsgUntil) $("drawText").textContent = "finding myself…";
   if ($("pathSave")) $("pathSave").disabled = !waypoints.length || !!follow;
 }
 
