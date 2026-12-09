@@ -82,12 +82,16 @@
     <div class="saverow"><input id="pathName" type="text" placeholder="name" maxlength="40"><button id="pathSave" class="go">Save this line</button></div>
     <p class="hint">Paths are saved relative to Rabot: loading one puts it in front of Rabot, wherever it is now.</p>
     <div id="pathsList"></div>
+    <div class="pathshead maphead"><b>Saved maps</b></div>
+    <div class="saverow"><input id="mapName" type="text" placeholder="name (e.g. living room)" maxlength="40"><button id="mapSave" class="go">Save this map</button></div>
+    <p class="hint">Maps use Rabot's Zero spot. To reuse one: put Rabot on the same start spot, facing the same way, press Zero, then Load.</p>
+    <div id="mapsList"></div>
   </div>
   <div id="drawBar" class="drawbar">
     <span id="drawText"></span>
     <button id="scanBtn" title="spin once on the spot and map what the laser sees">⟳ Scan</button>
     <button id="mapClear" title="forget the map">✕ Map</button>
-    <button id="pathsBtn">★ Paths</button>
+    <button id="pathsBtn">★ Saved</button>
     <button id="drawClear">Clear</button>
     <button id="drawStop" class="hidden">■ Stop</button>
     <button id="drawGo" class="go" disabled>▶ Drive it</button>

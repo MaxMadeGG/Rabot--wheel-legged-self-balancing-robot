@@ -103,3 +103,6 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Dev: capturePage fails when the laptop screen is off -> export the canvas: test returns dcv.toDataURL(), decode it.
 - APK installed 2026-12-09.
 - NEXT (step 2): match laser hits against known walls to correct drift (real SLAM).
+- 2026-12-09 SAVED MAPS: "★ Saved" panel (was ★ Paths) has Saved paths + Saved maps. Map = grid string as-is
+  (odometry coords from the Zero spot), localStorage `rabotMaps`. Load replaces the current map and fits it on screen.
+  Reuse = same start spot + direction, Zero, then Load (Zero clears the map, so load AFTER zeroing). Sim test OK.

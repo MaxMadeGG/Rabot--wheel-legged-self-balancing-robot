@@ -112,6 +112,7 @@ canvas { flex: 1; width: 100%; min-height: 0; display: block; margin-top: 4px; }
 .paths.hidden { display: none; }
 .pathshead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .saverow { display: flex; gap: 6px; }
+.maphead { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .saverow input { flex: 1; min-width: 0; padding: 7px 8px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; user-select: text; }
 .saverow button:disabled { opacity: .4; }
 .paths .hint { margin: 8px 0; font-size: 12px; }

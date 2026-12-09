@@ -633,7 +633,8 @@ function fromRobot([a, b], r) {
 function renderSaved() {
   const list = loadSaved(), box = $("pathsList");
   $("pathSave").disabled = !waypoints.length || !!follow;
-  $("pathsBtn").textContent = `★ Paths${list.length ? " (" + list.length + ")" : ""}`;
+  const nSaved = list.length + loadMaps().length;
+  $("pathsBtn").textContent = `★ Saved${nSaved ? " (" + nSaved + ")" : ""}`;
   box.innerHTML = list.length ? "" : '<p class="hint">nothing saved yet</p>';
   list.forEach((p, i) => {
     const row = document.createElement("div"); row.className = "pitem";
@@ -666,7 +667,51 @@ function renderSaved() {
     row.append(name, load, del); box.appendChild(row);
   });
 }
-$("pathsBtn").onclick = () => { $("pathsPanel").classList.toggle("hidden"); renderSaved(); };
+// ---- saved maps: the grid as-is (odometry coordinates from the Zero spot)
+function loadMaps() { try { return JSON.parse(localStorage.rabotMaps || "[]"); } catch { return []; } }
+function storeMaps(l) { try { localStorage.rabotMaps = JSON.stringify(l); return true; } catch { log("no room to save the map"); return false; } }
+function mapString() { const c = []; mapCells.forEach((v, k) => { if (Math.abs(v) > 0.2) c.push(k + "," + v.toFixed(2)); }); return c.join(";"); }
+function wallCount(str) { return str ? str.split(";").filter((t) => +t.split(",")[2] > L_WALL).length : 0; }
+function renderMaps() {
+  const list = loadMaps(), box = $("mapsList");
+  $("mapSave").disabled = !mapCells.size;
+  box.innerHTML = list.length ? "" : '<p class="hint">no maps saved yet</p>';
+  list.forEach((m, i) => {
+    const row = document.createElement("div"); row.className = "pitem";
+    const name = document.createElement("div"); name.className = "pname"; name.textContent = m.name;
+    const sub = document.createElement("small");
+    sub.textContent = `${wallCount(m.cells)} wall spots · ${new Date(m.at).toLocaleDateString()}`; name.appendChild(sub);
+    const load = document.createElement("button"); load.textContent = "Load";
+    load.onclick = () => {
+      mapCells.clear();
+      for (const t of m.cells.split(";")) { const [a, b, v] = t.split(",").map(Number); if (!isNaN(v)) mapCells.set(a + "," + b, v); }
+      mapDirty = true; saveMap();
+      const mb = mapBounds();                                    // fit it on screen
+      if (mb) { drawCenter = { x: (mb.minX + mb.maxX) / 2, y: (mb.minY + mb.maxY) / 2 };
+        drawSpan = Math.max(SPAN_MIN, Math.min(SPAN_MAX, Math.max(mb.maxX - mb.minX, mb.maxY - mb.minY) + 60)); }
+      $("pathsPanel").classList.add("hidden"); drawInfo();
+      log(`loaded map "${m.name}"`);
+    };
+    const del = document.createElement("button"); del.className = "del"; del.textContent = "🗑"; del.title = "delete";
+    del.onclick = () => {
+      if (!del.classList.contains("sure")) {
+        del.classList.add("sure"); del.textContent = "Delete?";
+        setTimeout(() => { if (del.isConnected) { del.classList.remove("sure"); del.textContent = "🗑"; } }, 3000);
+        return;
+      }
+      const l = loadMaps(); l.splice(i, 1); storeMaps(l); renderMaps();
+    };
+    row.append(name, load, del); box.appendChild(row);
+  });
+}
+$("mapSave").onclick = () => {
+  if (!mapCells.size) return;
+  const list = loadMaps(), name = $("mapName").value.trim() || `Map ${list.length + 1}`;
+  list.unshift({ name, at: Date.now(), cells: mapString() });
+  if (storeMaps(list)) { $("mapName").value = ""; $("mapName").blur(); renderMaps(); log(`saved map "${name}"`); }
+};
+$("mapName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("mapSave").click(); });
+$("pathsBtn").onclick = () => { $("pathsPanel").classList.toggle("hidden"); renderSaved(); renderMaps(); };
 $("pathsClose").onclick = () => $("pathsPanel").classList.add("hidden");
 $("pathSave").onclick = () => {
   if (!waypoints.length) return;
