@@ -133,4 +133,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   flushed its scan into the map at the wrong pose. Fix: LOST state = map paused (mapRay drops rays). Set by a fall,
   a failed Find me, or wheels > 15 rad/s for 2 lines (lifted/carried while armed). Cleared by a good Find me,
   Zero, Clear map, Load map. Draw text "⚠ lost — map paused, press 📍 Find me" (Find me button turns green).
-  Find me messages now show scores: best %, next-best %, here %, hits. Sim: fail case leaves map untouched. APK built.
+  Find me messages now show scores: best %, next-best %, here %, hits. Sim: fail case leaves map untouched. APK installed 2026-12-09.
