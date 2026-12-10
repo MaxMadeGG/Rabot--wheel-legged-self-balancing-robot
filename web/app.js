@@ -187,7 +187,7 @@ function handleLine(line) {
   log(line);
   if (/^armed/.test(line)) {
     balancing = true; setState("balancing");
-    if (fellLost) { fellLost = false; setTimeout(() => { if (lost) log("standing again — press 📍 Find me (in Draw) so the map lines up"); }, 1500); }
+    if (fellLost) { fellLost = false; setTimeout(() => { if (lost) log("standing again — press 📍 Where am I? (in Draw) so the map lines up"); }, 1500); }
   }
   else if (/^(fallen|stopped)|BATTERY EMPTY|encoder dead|MPU fail/.test(line)) {   // not "moves stopped"
     balancing = false; setState(/fallen/.test(line) ? "fallen" : "stopped"); setWander(false);
@@ -455,7 +455,7 @@ let findMe = null;               // { rays: [] } while the scan runs
 // lost = after a fall or a failed Find me: the pose can't be trusted, so the map is NOT
 // updated (a failed Find me used to add its scan at the wrong spot = map ruined, 2026-12-09)
 let lost = false;
-function setLost(v, why) { if (lost === v) return; lost = v; if (v) log(`lost (${why}): map paused — press 📍 Find me`); drawInfo(); }
+function setLost(v, why) { if (lost === v) return; lost = v; if (v) log(`lost (${why}): map paused — press 📍 Where am I?`); drawInfo(); }
 function startFindMe() {
   if (!connected) { log("connect first"); return; }
   if (follow || findMe) return;
@@ -469,6 +469,14 @@ function startFindMe() {
 function finishFindMe(ok) {
   const f = findMe; findMe = null;
   if (!f) return;
+  if (f.after) {                 // look-around spin of Come here
+    const found = ok && globalLocalise(f.rays, f.near);
+    if (found) { setLost(false); rays.push(...f.rays.map((r) => ({ ...r, at: Date.now() }))); flushRays(); }
+    else log("look-around: no sure match, keeping the wheel position");   // its rays are dropped (could be misplaced)
+    drawInfo();
+    if (ok) setTimeout(f.after, 300);
+    return;
+  }
   const found = ok && globalLocalise(f.rays);
   if (found) {                   // only a good match may add this scan to the map
     setLost(false);
@@ -477,7 +485,9 @@ function finishFindMe(ok) {
   } else setLost(true, "Find me didn't find a sure match");
   drawInfo();
 }
-function globalLocalise(rs) {
+// near = { cm, deg }: only search around where Rabot thinks it is (look-around spins
+// of Come here) - faster, and it can't jump to a look-alike on the far side of the room.
+function globalLocalise(rs, near) {
   const hitsR = rs.filter((r) => r.front > 0 && r.front <= MAX_MM);
   if (hitsR.length < 15 || !rawPose) { log(`find me: only ${hitsR.length} wall readings, not enough (more walls within 1.2 m?)`); return false; }
   // hits in Rabot's own frame at the END of the scan (it turned on the spot)
@@ -511,15 +521,22 @@ function globalLocalise(rs) {
   };
   // candidates: cells the laser has seen as FREE floor, every 10 cm
   const cands = [];
-  mapCells.forEach((v, k) => {
+  const here = applyCorr(e.x, e.y, e.hd);
+  if (near) {                    // every 5 cm around the current pose (also not-yet-seen floor)
+    for (let dx = -near.cm; dx <= near.cm; dx += C) for (let dy = -near.cm; dy <= near.cm; dy += C)
+      if (Math.hypot(dx, dy) <= near.cm && !isWall(here.x + dx, here.y + dy)) cands.push([here.x + dx, here.y + dy]);
+  } else mapCells.forEach((v, k) => {
     if (v > -0.3) return;
     const [i, j] = k.split(",").map(Number);
     if ((i & 1) || (j & 1)) return;
     cands.push([(i + 0.5) * C, (j + 0.5) * C]);
   });
+  const degs = [];
+  if (near) for (let d = -near.deg; d <= near.deg; d += 2) degs.push(here.hd + d);
+  else for (let d = 0; d < 360; d += 4) degs.push(d);
   const t0 = performance.now(), res = [];
   for (const [X, Y] of cands)
-    for (let deg = 0; deg < 360; deg += 4) {
+    for (const deg of degs) {
       const v = scoreAt(X, Y, deg * Math.PI / 180);
       if (v > 0.35 * local.length) res.push([v, X, Y, deg]);
     }
@@ -544,6 +561,115 @@ function globalLocalise(rs) {
   return true;
 }
 $("findBtn").onclick = startFindMe;
+
+// ---- "🏃 Come here" (2026-12-10): tap your spot on the map -> Rabot spins once to find
+// itself (local search +-1 m, or the whole map if lost), plans a route around the walls
+// on the map, and drives it, stopping for another look-around every LOOK_EVERY cm.
+const LOOK_EVERY = 150, COME_STOP = 30, LOOK_NEAR = { cm: 100, deg: 25 };
+let comeTap = false, comeTarget = null;
+function lookAround(after) {
+  let walls = 0; for (const v of mapCells.values()) if (v > L_WALL) walls++;
+  if (walls < MIN_WALLS) { after(); return; }               // nothing to match yet: just go
+  flushRays();
+  findMe = { rays: [], after, near: lost ? null : LOOK_NEAR };
+  sendCmd("turn 360"); log(lost ? "lost: one slow turn to find myself on the whole map…" : "looking around to check my position…");
+  drawInfo();
+}
+$("comeBtn").onclick = () => {
+  if (follow || findMe) return;
+  if (!connected) { log("connect first"); return; }
+  if (!pose) { log("no position yet — is Rabot balancing with telemetry on?"); return; }
+  comeTap = !comeTap; drawInfo();
+};
+function comeTo(target) {
+  comeTap = false; comeTarget = target;
+  drawn = []; waypoints = [];
+  follow = { i: 0, come: true, since: 0 };                    // blocks drawing/buttons while it runs
+  path.length = 0;
+  log(`coming to you (${(Math.hypot(target[0] - pose.x, target[1] - pose.y) / 100).toFixed(1)} m away)`);
+  lookAround(comePlan);
+}
+function comePlan() {
+  if (!follow || !follow.come) return;
+  const route = planRoute([pose.x, pose.y], comeTarget);
+  if (!route) { endFollow("no way there on the map ✗"); return; }
+  // stop COME_STOP cm before you (don't drive into your feet)
+  const [ax, ay] = route.length > 1 ? route[route.length - 2] : [pose.x, pose.y], [bx, by] = route[route.length - 1];
+  const L = Math.hypot(bx - ax, by - ay);
+  if (L > COME_STOP + 5) route[route.length - 1] = [bx - (bx - ax) * COME_STOP / L, by - (by - ay) * COME_STOP / L];
+  else route.pop();
+  if (!route.length) { endFollow("already here ✓"); return; }
+  waypoints = route; follow.i = 0; follow.since = 0;
+  log(`route: ${route.length} point${route.length > 1 ? "s" : ""}, ${(driveLen() / 100).toFixed(1)} m`);
+  followLeg();
+}
+// A* on the map grid (5 cm), walls grown by PLAN_GROW so Rabot (~15 cm wide) fits.
+// Unknown floor counts as free. Then shortcut: keep only the corners that are needed.
+const PLAN_GROW = 3;             // cells (15 cm)
+function planRoute(from, to) {
+  const C = MAP_CELL, b = mapBounds() || { minX: from[0], maxX: from[0], minY: from[1], maxY: from[1] };
+  const minX = Math.min(b.minX, from[0], to[0]) - 60, minY = Math.min(b.minY, from[1], to[1]) - 60;
+  const maxX = Math.max(b.maxX, from[0], to[0]) + 60, maxY = Math.max(b.maxY, from[1], to[1]) + 60;
+  const i0 = Math.floor(minX / C), j0 = Math.floor(minY / C);
+  const W = Math.ceil(maxX / C) - i0, H = Math.ceil(maxY / C) - j0;
+  if (W * H > 400000) { log("map too big to plan on"); return null; }
+  const block = new Uint8Array(W * H);
+  mapCells.forEach((v, k) => {
+    if (v <= L_WALL) return;
+    const [i, j] = k.split(",").map(Number);
+    for (let a = -PLAN_GROW; a <= PLAN_GROW; a++) for (let c = -PLAN_GROW; c <= PLAN_GROW; c++) {
+      if (a * a + c * c > PLAN_GROW * PLAN_GROW + 1) continue;
+      const ii = i + a - i0, jj = j + c - j0;
+      if (ii >= 0 && jj >= 0 && ii < W && jj < H) block[ii * H + jj] = 1;
+    }
+  });
+  const cell = ([x, y]) => [Math.floor(x / C) - i0, Math.floor(y / C) - j0];
+  const [si, sj] = cell(from), [gi, gj] = cell(to);
+  // start/goal squeezed next to a wall: free a small circle around them
+  for (const [ci, cj] of [[si, sj], [gi, gj]])
+    for (let a = -PLAN_GROW; a <= PLAN_GROW; a++) for (let c = -PLAN_GROW; c <= PLAN_GROW; c++) {
+      const ii = ci + a, jj = cj + c;
+      if (ii >= 0 && jj >= 0 && ii < W && jj < H && !isWall((ii + i0 + 0.5) * C, (jj + j0 + 0.5) * C)) block[ii * H + jj] = 0;
+    }
+  const N = W * H, g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const h = (i, j) => Math.hypot(i - gi, j - gj);
+  const open = [];               // binary heap of [f, idx]
+  const push = (f, x) => { open.push([f, x]); let n = open.length - 1; while (n) { const p = (n - 1) >> 1; if (open[p][0] <= open[n][0]) break; [open[p], open[n]] = [open[n], open[p]]; n = p; } };
+  const pop = () => { const top = open[0], last = open.pop(); if (open.length) { open[0] = last; let n = 0; for (;;) { const l = 2 * n + 1, r = l + 1; let m = n; if (l < open.length && open[l][0] < open[m][0]) m = l; if (r < open.length && open[r][0] < open[m][0]) m = r; if (m === n) break; [open[m], open[n]] = [open[n], open[m]]; n = m; } } return top; };
+  const s0 = si * H + sj, goal = gi * H + gj;
+  g[s0] = 0; push(h(si, sj), s0);
+  while (open.length) {
+    const [, x] = pop(); if (closed[x]) continue; closed[x] = 1;
+    if (x === goal) break;
+    const i = Math.floor(x / H), j = x % H;
+    for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+      if (!a && !c) continue;
+      const ii = i + a, jj = j + c; if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+      const y = ii * H + jj; if (block[y] || closed[y]) continue;
+      const ng = g[x] + (a && c ? 1.4142 : 1);
+      if (ng < g[y]) { g[y] = ng; came[y] = x; push(ng + h(ii, jj), y); }
+    }
+  }
+  if (!closed[goal]) return null;
+  const cells = []; for (let x = goal; x !== -1; x = came[x]) cells.push(x);
+  cells.reverse();
+  const pts = cells.map((x) => [(Math.floor(x / H) + i0 + 0.5) * C, (x % H + j0 + 0.5) * C]);
+  pts[0] = [...from]; pts[pts.length - 1] = [...to];
+  const free = (p, q) => {       // straight line p -> q stays off grown walls?
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    for (let r = 0; r <= L; r += 2) {
+      const [ii, jj] = cell([p[0] + (q[0] - p[0]) * r / L, p[1] + (q[1] - p[1]) * r / L]);
+      if (ii >= 0 && jj >= 0 && ii < W && jj < H && block[ii * H + jj]) return false;
+    }
+    return true;
+  };
+  const out = []; let k = 0;
+  while (k < pts.length - 1) {
+    let m = pts.length - 1; while (m > k + 1 && !free(pts[k], pts[m])) m--;
+    out.push(pts[m]); k = m;
+  }
+  return out;
+}
 $("scanBtn").onclick = () => {
   if (!connected) { log("connect first"); return; }
   if (follow) return;
@@ -617,8 +743,12 @@ function drawInfo() {
   $("scanBtn").disabled = !!follow || !!findMe;
   $("findBtn").disabled = !!follow || !!findMe;
   if (findMe && Date.now() >= drawMsgUntil) $("drawText").textContent = "finding myself…";
-  else if (lost && !follow && Date.now() >= drawMsgUntil) $("drawText").textContent = "⚠ lost — map paused, press 📍 Find me";
+  else if (lost && !follow && Date.now() >= drawMsgUntil) $("drawText").textContent = "⚠ lost — map paused, press 📍 Where am I?";
   $("findBtn").classList.toggle("go", lost);
+  $("comeBtn").disabled = !!follow || !!findMe;
+  $("comeBtn").textContent = comeTap ? "✕ Cancel" : "🏃 Come here";
+  if (comeTap) $("drawText").textContent = "tap where YOU are on the map";
+  else if (follow && follow.come && !findMe && Date.now() >= drawMsgUntil) $("drawText").textContent = "coming to you…";
   if ($("pathSave")) $("pathSave").disabled = !waypoints.length || !!follow;
 }
 
@@ -659,6 +789,7 @@ dcv.addEventListener("pointerdown", (e) => {
     gesture = twoFinger(); return;
   }
   if (ptrs.size > 2 || follow) return;
+  if (comeTap) { comeTo(toWorld(...p, dcv.width, dcv.height)); return; }   // Come here: this tap = where you are
   drawing = true; prevDrawn = drawn; prevWp = waypoints;
   drawn = [toWorld(...p, dcv.width, dcv.height)];
   waypoints = [];
@@ -723,12 +854,19 @@ function followLeg() {
     const bearing = Math.atan2(dy, dx) * 180 / Math.PI;       // + = left of forward
     let turn = bearing - pose.hd;
     turn = ((turn % 360) + 540) % 360 - 180;                  // shortest way, -180..180
+    let go = d;
+    if (follow.come) {           // Come here: look around every LOOK_EVERY cm
+      if (follow.since >= LOOK_EVERY && d > 20) { follow.since = 0; follow.mode = "lookaround"; lookAround(followLeg); return; }
+      go = Math.min(d, LOOK_EVERY - follow.since + 10);
+      follow.partial = go < d - 5;
+      follow.since += go;
+    }
     if (Math.abs(turn) >= 4) sendCmd("turn " + turn.toFixed(0));
-    sendCmd("go " + d.toFixed(0));
+    sendCmd("go " + go.toFixed(0));
     drawInfo();
     return;                                                   // wait for "moves done"
   }
-  endFollow("done ✓");
+  endFollow(follow.come ? "here I am ✓" : "done ✓");
 }
 
 // ---- going around obstacles (app side, no firmware change) ----
@@ -763,6 +901,7 @@ function followDone() {
   }
   else if (follow.mode === "passturn") setTimeout(checkPass, 700);
   else if (follow.mode === "pass") setTimeout(followLeg, 300);
+  else if (follow.partial) { follow.partial = false; setTimeout(followLeg, 300); }   // Come here: part of a leg, look-around next
   else {
     // last point: make sure Rabot really got there (a short turn = off by a few cm per metre)
     const last = follow.i === waypoints.length - 1, [tx, ty] = waypoints[follow.i];
@@ -830,6 +969,7 @@ function checkLook() {
 }
 function endFollow(why) {
   if (!follow) return;
+  if (follow.come) { comeTarget = null; waypoints = []; }
   follow = null;
   log("drawn path: " + why);
   drawInfo();
@@ -982,6 +1122,12 @@ function drawDraw(cx, w, h) {
   if (path.length > 1) {                                        // where it really went
     cx.strokeStyle = "#4fb3ff"; cx.lineWidth = 2 * dpr; cx.lineCap = "round";
     cx.beginPath(); path.forEach(([x, y], i) => { const p = toScreen(x, y, w, h); i ? cx.lineTo(...p) : cx.moveTo(...p); }); cx.stroke();
+  }
+  if (comeTarget) {                                             // you (Come here)
+    const [px, py] = toScreen(...comeTarget, w, h);
+    cx.strokeStyle = "#3ccf7a"; cx.lineWidth = 3 * dpr;
+    cx.beginPath(); cx.arc(px, py, 9 * dpr, 0, 7); cx.stroke();
+    cx.fillStyle = "#3ccf7a"; cx.beginPath(); cx.arc(px, py, 3 * dpr, 0, 7); cx.fill();
   }
   if (pose) robotArrow(cx, ...toScreen(pose.x, pose.y, w, h), pose.hd);
 }

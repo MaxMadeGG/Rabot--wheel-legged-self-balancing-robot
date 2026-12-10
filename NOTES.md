@@ -143,3 +143,11 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - APK installed 2026-12-10; real test through a book = NEXT.
 - User idea (2026-12-10): "Come here" = tap your spot on the map, Rabot drives there (phone GPS/Wi-Fi location far too
   coarse indoors; BT RSSI hot/cold explained, not built). Rename Find me -> "Where am I?" when building it.
+
+## 2026-12-10 — 🏃 Come here (+ Find me renamed "📍 Where am I?")
+- Come here -> tap where YOU are on the Draw map -> lookAround (turn 360, globalLocalise with near = +-100 cm / +-25 deg
+  around the current pose; whole map if lost; failed match = keep wheel pose, drop the rays) -> planRoute (A* on the 5 cm
+  grid, walls grown 15 cm, unknown = free, then shortcut to corners) -> drive it with the follow code; legs are cut so it
+  looks around every LOOK_EVERY 150 cm (follow.since / follow.partial). Stops COME_STOP 30 cm before you.
+- Sim: dev/cometest.js (wall between Rabot and you, open at one end): goes around the end, stops 30 cm short.
+- Map < 30 walls -> look-around skipped (nothing to match).
