@@ -152,3 +152,7 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
 - Sim: dev/cometest.js (wall between Rabot and you, open at one end): goes around the end, stops 30 cm short.
 - Map < 30 walls -> look-around skipped (nothing to match).
 - APK installed 2026-12-10; real test = NEXT.
+- Sync from ANY start spot (2026-12-10): connect (with a map), Load map and a robot reboot ("Rabot balance" banner) set
+  lost = "not synced"; Come here then searches the WHOLE map on its first spin (no same-spot + Zero needed any more);
+  if that fails it stops ("not synced ✗") instead of driving on a wrong pose. Don't press Zero to reuse a map (Zero clears it).
+  APK built; NOT installed yet (phone unplugged).

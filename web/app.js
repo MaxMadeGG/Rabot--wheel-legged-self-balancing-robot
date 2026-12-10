@@ -72,7 +72,12 @@ onStatus = (state, msg) => {
   $("connDot").className = "dot " + state;
   $("connText").textContent = msg;
   $("connectBtn").textContent = connected ? "Disconnect" : "Connect";
-  if (connected) { lastTele = 0; connectedAt = Date.now(); log("connected"); }
+  if (connected) {
+    lastTele = 0; connectedAt = Date.now(); log("connected");
+    // Rabot may have been moved or restarted since the map was made: don't trust the pose
+    // until a spin matches it (Come here / Where am I? search the whole map while lost)
+    if (mapCells.size && !lost) setLost(true, "new connection, not synced to the map yet");
+  }
   else if (state === "off" && msg && msg !== "not connected") log(msg);
 };
 
@@ -185,6 +190,7 @@ function handleLine(line) {
   }
   // events
   log(line);
+  if (/^Rabot balance/.test(line) && mapCells.size) setLost(true, "Rabot restarted");   // boot: odometry back to 0
   if (/^armed/.test(line)) {
     balancing = true; setState("balancing");
     if (fellLost) { fellLost = false; setTimeout(() => { if (lost) log("standing again — press 📍 Where am I? (in Draw) so the map lines up"); }, 1500); }
@@ -455,7 +461,7 @@ let findMe = null;               // { rays: [] } while the scan runs
 // lost = after a fall or a failed Find me: the pose can't be trusted, so the map is NOT
 // updated (a failed Find me used to add its scan at the wrong spot = map ruined, 2026-12-09)
 let lost = false;
-function setLost(v, why) { if (lost === v) return; lost = v; if (v) log(`lost (${why}): map paused — press 📍 Where am I?`); drawInfo(); }
+function setLost(v, why) { if (lost === v) return; lost = v; if (v) log(`${why}: map paused until a spin finds Rabot on it — press 📍 Where am I? or 🏃 Come here`); drawInfo(); }
 function startFindMe() {
   if (!connected) { log("connect first"); return; }
   if (follow || findMe) return;
@@ -472,6 +478,10 @@ function finishFindMe(ok) {
   if (f.after) {                 // look-around spin of Come here
     const found = ok && globalLocalise(f.rays, f.near);
     if (found) { setLost(false); rays.push(...f.rays.map((r) => ({ ...r, at: Date.now() }))); flushRays(); }
+    else if (!f.near) {          // was lost and still is: driving on a wrong pose = wrong place
+      log("couldn't find myself on the map — move me near some walls and try again");
+      drawInfo(); endFollow("not synced ✗"); return;
+    }
     else log("look-around: no sure match, keeping the wheel position");   // its rays are dropped (could be misplaced)
     drawInfo();
     if (ok) setTimeout(f.after, 300);
@@ -743,7 +753,7 @@ function drawInfo() {
   $("scanBtn").disabled = !!follow || !!findMe;
   $("findBtn").disabled = !!follow || !!findMe;
   if (findMe && Date.now() >= drawMsgUntil) $("drawText").textContent = "finding myself…";
-  else if (lost && !follow && Date.now() >= drawMsgUntil) $("drawText").textContent = "⚠ lost — map paused, press 📍 Where am I?";
+  else if (lost && !follow && Date.now() >= drawMsgUntil) $("drawText").textContent = "⚠ not synced to the map — press 📍 Where am I? or 🏃 Come here";
   $("findBtn").classList.toggle("go", lost);
   $("comeBtn").disabled = !!follow || !!findMe;
   $("comeBtn").textContent = comeTap ? "✕ Cancel" : "🏃 Come here";
@@ -1043,7 +1053,8 @@ function renderMaps() {
     sub.textContent = `${wallCount(m.cells)} wall spots · ${new Date(m.at).toLocaleDateString()}`; name.appendChild(sub);
     const load = document.createElement("button"); load.textContent = "Load";
     load.onclick = () => {
-      mapCells.clear(); rays.length = 0; lost = false; setCorr({ dx: 0, dy: 0, dth: 0 });   // map is from the Zero spot
+      mapCells.clear(); lowBlocks.clear(); rays.length = 0; setCorr({ dx: 0, dy: 0, dth: 0 });
+      lost = false; setLost(true, "map loaded");               // any start spot: Where am I? / Come here finds it
       for (const t of m.cells.split(";")) { const [a, b, v] = t.split(",").map(Number); if (!isNaN(v)) mapCells.set(a + "," + b, v); }
       mapDirty = true; saveMap();
       const mb = mapBounds();                                    // fit it on screen
