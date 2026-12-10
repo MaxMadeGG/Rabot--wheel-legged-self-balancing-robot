@@ -134,3 +134,12 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   a failed Find me, or wheels > 15 rad/s for 2 lines (lifted/carried while armed). Cleared by a good Find me,
   Zero, Clear map, Load map. Draw text "⚠ lost — map paused, press 📍 Find me" (Find me button turns green).
   Find me messages now show scores: best %, next-best %, here %, hits. Sim: fail case leaves map untouched. APK installed 2026-12-09.
+
+## 2026-12-10 — blocked by something LOW (laser can't see it)
+- Firmware now says "go: blocked after X of Y cm" + "moves stopped: blocked" when the wheels stall during a go
+  (before: fake "moves done" + kept pushing). Odometry itself was fine in the book tests.
+- App: markBlocked() puts wall cells (L_MAX) 9 cm ahead, +-8 cm wide, in lowBlocks (free rays can't erase them;
+  cleared with the map). Following a drawn path: blocked -> mode "backoff" (go -12) -> startDetour.
+- APK installed 2026-12-10; real test through a book = NEXT.
+- User idea (2026-12-10): "Come here" = tap your spot on the map, Rabot drives there (phone GPS/Wi-Fi location far too
+  coarse indoors; BT RSSI hot/cold explained, not built). Rename Find me -> "Where am I?" when building it.
