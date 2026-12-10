@@ -151,3 +151,4 @@ Same controls as balanceBridge/drive.py + live telemetry. Started 2026-12-07.
   looks around every LOOK_EVERY 150 cm (follow.since / follow.partial). Stops COME_STOP 30 cm before you.
 - Sim: dev/cometest.js (wall between Rabot and you, open at one end): goes around the end, stops 30 cm short.
 - Map < 30 walls -> look-around skipped (nothing to match).
+- APK installed 2026-12-10; real test = NEXT.
