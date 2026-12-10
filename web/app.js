@@ -206,6 +206,7 @@ function handleLine(line) {
     if (findMe) finishFindMe(/done/.test(line) || /can't turn/.test(line));
     else if (follow) /done/.test(line) ? followDone() : followStopped(line.replace(/^moves stopped:\s*/, ""));
   }
+  else if (/^go: blocked after/.test(line)) markBlocked();
   else if (/^odo zeroed/.test(line)) { path.length = 0; if (mapCells.size) { mapClear(); log("new zero: map cleared"); } else setCorr({ dx: 0, dy: 0, dth: 0 }); setLost(false); }
   else if (/^auto-duck (on|off)/.test(line)) setDuck(/on/.test(line));
   else if (/^crouching\.\.\./.test(line)) setState("crouching…");
@@ -290,8 +291,11 @@ const L_HIT = 1.4, L_FREE = 0.35, L_FREE_NONE = 0.15, L_MIN = -2.5, L_MAX = 3.5,
 const mapCells = new Map();      // "i,j" -> log-odds
 let mapDirty = false;
 function cellKey(x, y) { return Math.floor(x / MAP_CELL) + "," + Math.floor(y / MAP_CELL); }
+const lowBlocks = new Set();     // cells marked by markBlocked: the laser sees OVER them, so free rays must not erase them
 function bump(x, y, d) {
-  const k = cellKey(x, y), v = (mapCells.get(k) || 0) + d;
+  const k = cellKey(x, y);
+  if (d < 0 && lowBlocks.has(k)) return;
+  const v = (mapCells.get(k) || 0) + d;
   mapCells.set(k, Math.max(L_MIN, Math.min(L_MAX, v)));
 }
 function mapUpdate(p, front) {    // p = corrected pose of that reading (filters are in mapRay)
@@ -306,7 +310,21 @@ function mapUpdate(p, front) {    // p = corrected pose of that reading (filters
   if (hit) bump(ox + c * d, oy + s * d, L_HIT);
   mapDirty = true;
 }
-function mapClear() { lost = false; mapCells.clear(); rays.length = 0; mapDirty = true; setCorr({ dx: 0, dy: 0, dth: 0 }); saveMap(); }
+// "go: blocked after .." (firmware 2026-12-10): the wheels hit something the laser can't
+// see (low: a book, a LEGO plate). Put it on the map as a wall just in front of the
+// wheels, Rabot's width, so drawn routes get the wall warning and later rays don't erase it.
+const BLOCK_AHEAD = 9, BLOCK_HALF = 8;
+function markBlocked() {
+  if (!pose || lost) return;
+  const a = pose.hd * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  for (let w = -BLOCK_HALF; w <= BLOCK_HALF; w += MAP_CELL / 2) {
+    const x = pose.x + c * BLOCK_AHEAD - s * w, y = pose.y + s * BLOCK_AHEAD + c * w;
+    const k = cellKey(x, y); mapCells.set(k, L_MAX); lowBlocks.add(k);
+  }
+  mapDirty = true; saveMap();
+  log("blocked by something low the laser can't see — marked on the map");
+}
+function mapClear() { lost = false; mapCells.clear(); lowBlocks.clear(); rays.length = 0; mapDirty = true; setCorr({ dx: 0, dy: 0, dth: 0 }); saveMap(); }
 function setCorr(c) {
   corr = c; localStorage.rabotCorr = JSON.stringify(c);
   if (rawPose) showPos(rawPose.x, rawPose.y, rawPose.hd);
@@ -738,7 +756,8 @@ function onFront(mm) {
 function followDone() {
   if (!follow) return;
   follow.going = false;
-  if (follow.mode === "look") setTimeout(checkLook, 700);   // let a few fresh laser readings in
+  if (follow.mode === "backoff") setTimeout(startDetour, 300);
+  else if (follow.mode === "look") setTimeout(checkLook, 700);   // let a few fresh laser readings in
   else if (follow.mode === "side") {                        // turn back parallel to the old direction...
     follow.mode = "passturn"; sendCmd("turn " + (-follow.look)); follow.look = 0;
   }
@@ -760,6 +779,10 @@ function followStopped(why) {
   if (!follow) return;
   follow.going = false;
   if (follow.blocked) { follow.blocked = false; setTimeout(startDetour, 300); }
+  else if (/blocked/.test(why) && follow.mode !== "backoff") {
+    // wheels hit something low (no laser warning): back off, then the normal detour
+    follow.mode = "backoff"; sendCmd("go -12");
+  }
   else if (/can't turn/.test(why) && (follow.retries || 0) < MAX_RETRIES) {
     // a turn got stuck (crumbs, rug edge): used to end the whole path right there.
     // Re-plan the same leg from where Rabot really is now.
