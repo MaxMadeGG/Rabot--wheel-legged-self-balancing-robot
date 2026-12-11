@@ -70,8 +70,8 @@ Battery sense: 100 k from the switched battery to GPIO 35, 22 k from there to GN
 | Passive buzzer | 12 |
 | Battery sense | 35 |
 
-The PCB was drawn with servo 2 on GPIO 12 and the buzzer on GPIO 13; they got
-swapped when wiring, so servo 2 is on 13 and the buzzer on 12.
+Servo 2 and the buzzer were swapped by mistake in the schematic, so the whole
+custom PCB has them swapped too: servo 2 is on GPIO 13 and the buzzer on GPIO 12.
 
 I2C:
 
