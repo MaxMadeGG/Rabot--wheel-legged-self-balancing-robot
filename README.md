@@ -98,3 +98,8 @@ npm run dist:win       # Windows installer
 
 Android: open `app/android` in Android Studio, or `./gradlew assembleDebug`.
 Pair the phone/PC with **Rabot** first.
+
+## License
+
+[CC BY-NC 4.0](LICENSE): you can use, copy and modify everything here (code,
+3D models, docs) as long as you credit MaxMadeGG. Commercial use is not allowed.
