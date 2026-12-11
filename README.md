@@ -4,6 +4,12 @@ A two-wheeled self-balancing robot with servo legs. An ESP32 runs hand-written
 field-oriented control (FOC) on two gimbal motors, balances with an MPU-6050,
 and uses two laser sensors to see what's in front of it and above it.
 
+<p>
+  <img src="images/rabot-front.jpg" width="32%">
+  <img src="images/rabot-back.jpg" width="32%">
+  <img src="images/rabot-balancing.jpg" width="32%">
+</p>
+
 It can:
 
 - balance standing up or crouched, and stand up / crouch while balancing
@@ -21,6 +27,7 @@ It can:
 | `app/` | Control app: PC (Electron) and Android (WebView), same UI in `app/web/` |
 | `tools/balanceBridge/` | Python scripts used for live tuning over serial |
 | `3d-models/` | All 3D printed parts (STL) |
+| `images/` | Photos of the robot |
 | `BOM.csv` | Parts list |
 
 ## Parts
