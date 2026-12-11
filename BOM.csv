@@ -1,0 +1,18 @@
+Qty,Part,Notes
+1,ESP32 NodeMCU-32S,30 pin
+1,Custom PCB,"2 layer, 106 x 71 mm, M3 holes in the corners"
+2,SimpleFOC Mini (DRV8313),motor drivers; need at least 8 V
+2,Gimbal motor,"7 pole pairs, ~35 Ohm"
+2,AS5600,"magnetic encoders, address 0x36 (can't be changed), so one per I2C bus"
+1,MPU-6050,"IMU, 0x68"
+2,MG90S,leg servos
+2,VL53L0X,"laser distance sensors: front (obstacles, map) and up (auto-duck)"
+1,2S LiPo 2600 mAh,
+1,Power switch,between the battery and everything else
+1,XL6009 boost,10 V for the motor drivers
+2,Mini560 buck,"5 V: one for the ESP32, one for the two servos"
+2,220 uF capacitor,"one on each driver, needed or the ESP32 resets"
+1,Passive buzzer,"sounds, on GPIO 12"
+2,LED,eyes
+2,Resistor,"100 k + 22 k, battery voltage divider"
+29,3D printed parts,see 3d-models/
