@@ -56,6 +56,7 @@ The servos have their own buck: sharing the ESP32's 5 V made it brown out.
 Battery sense: 100 k from the switched battery to GPIO 35, 22 k from there to GND.
 
 ## Pins
+<img width="594" height="480" alt="image" src="https://github.com/user-attachments/assets/baca3bd1-b5c1-43fd-a6f9-d5bdd09a798f" />
 
 | Function | GPIO |
 |---|---|
