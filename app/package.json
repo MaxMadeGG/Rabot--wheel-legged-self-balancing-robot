@@ -1,0 +1,43 @@
+{
+  "name": "rabot",
+  "version": "0.1.0",
+  "description": "Rabot - drive and watch the self-balancing robot over Bluetooth",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Rabot",
+  "author": {
+    "name": "MaxMadeGG",
+    "email": "222811397+MaxMadeGG@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "build": {
+    "appId": "com.maxmadegg.rabot",
+    "productName": "Rabot",
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "artifactName": "Rabot-Setup.${ext}"
+    }
+  },
+  "allowScripts": {
+    "electron@45.6.1": true
+  }
+}

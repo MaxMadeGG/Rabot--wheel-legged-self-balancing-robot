@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Rabot</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="eye"></span><span class="eye"></span>Rabot</div>
+  <div id="tState" class="pill">—</div>
+  <div class="conn">
+    <span id="connDot" class="dot off"></span>
+    <span id="connText">not connected</span>
+    <button id="connectBtn">Connect</button>
+  </div>
+</header>
+
+<main>
+  <section class="tele">
+    <div class="stats">
+      <div class="card"><div class="lbl">Tilt</div><div class="val"><span id="tTilt">—</span><small>°</small></div></div>
+      <div class="card"><div class="lbl">Speed</div><div class="val"><span id="tVel">—</span><small>rad/s</small></div>
+        <div class="sub"><span id="tOut">—</span> V motors</div></div>
+      <div class="card"><div class="lbl">Front</div><div class="val" id="tFront">—</div>
+        <div class="bar"><div id="frontBar"></div></div>
+        <div class="sub">up <span id="tUp">—</span></div></div>
+      <div class="card"><div class="lbl">Battery</div><div class="val" id="tBat">—</div>
+        <div class="bar"><div id="batBar"></div></div></div>
+    </div>
+    <div class="card chart">
+      <div class="charthead">
+        <div class="tabs"><button id="tabTilt" class="tab on">Tilt</button><button id="tabPath" class="tab">Path</button><button id="tabDraw" class="tab">Draw</button></div>
+        <div class="pos" id="tPos">x — y — · —°</div>
+      </div>
+      <canvas id="chart"></canvas>
+    </div>
+    <pre id="log"></pre>
+  </section>
+
+  <section class="controls">
+    <div class="pad">
+      <button class="hold up"    data-key="f" aria-label="forward">▲</button>
+      <button class="hold left"  data-key="g" aria-label="left">◀</button>
+      <button id="stopBtn" class="stop" data-cmd="x">STOP</button>
+      <button class="hold right" data-key="h" aria-label="right">▶</button>
+      <button class="hold down"  data-key="v" aria-label="back">▼</button>
+    </div>
+    <div class="actions">
+      <button class="go" data-cmd="r">Arm</button>
+      <button data-cmd="c">Crouch</button>
+      <button data-cmd="s">Stand</button>
+      <button id="wanderBtn" data-cmd="w">Wander</button>
+      <button id="duckBtn" class="on" data-cmd="u" title="crouch under tables (up laser)">Duck ON</button>
+    </div>
+    <div class="moves">
+      <label class="dist"><input id="mvDist" type="number" inputmode="numeric" value="40" min="5" max="300"><span>cm</span></label>
+      <button data-move="go" title="drive forward exactly">▲ Go</button>
+      <button data-move="back" title="drive back exactly">▼ Back</button>
+      <button data-move="zero" title="this spot = start (x 0, y 0)">⌖ Zero</button>
+      <button data-move="left" title="turn left 90°">⟲ 90°</button>
+      <button data-move="right" title="turn right 90°">⟳ 90°</button>
+      <button data-move="square" title="drive a square">◻ Square</button>
+      <button data-move="tri" title="drive a triangle">△ Triangle</button>
+    </div>
+  </section>
+</main>
+
+<div id="drawWin" class="drawwin hidden">
+  <div class="drawhead">
+    <b>Draw a path</b>
+    <span class="drawhint">1 finger draws · 2 fingers move/zoom · mouse: wheel zooms, right-drag moves</span>
+    <button id="drawOut" title="zoom out">−</button>
+    <button id="drawIn" title="zoom in">+</button>
+    <button id="drawCenterBtn" title="centre on Rabot">⌖</button>
+    <button id="drawClose" title="close (Esc)">✕</button>
+  </div>
+  <canvas id="drawCv"></canvas>
+  <div id="pathsPanel" class="paths hidden">
+    <div class="pathshead"><b>Saved paths</b><button id="pathsClose">✕</button></div>
+    <div class="saverow"><input id="pathName" type="text" placeholder="name" maxlength="40"><button id="pathSave" class="go">Save this line</button></div>
+    <p class="hint">Paths are saved relative to Rabot: loading one puts it in front of Rabot, wherever it is now.</p>
+    <div id="pathsList"></div>
+    <div class="pathshead maphead"><b>Saved maps</b></div>
+    <div class="saverow"><input id="mapName" type="text" placeholder="name (e.g. living room)" maxlength="40"><button id="mapSave" class="go">Save this map</button></div>
+    <p class="hint">Maps use Rabot's Zero spot. To reuse one: put Rabot on the same start spot, facing the same way, press Zero, then Load.</p>
+    <div id="mapsList"></div>
+  </div>
+  <div id="drawBar" class="drawbar">
+    <span id="drawText"></span>
+    <button id="comeBtn" class="go" title="tap where you are on the map: Rabot finds itself, then drives to you">🏃 Come here</button>
+    <button id="findBtn" title="lost? spin once and look for this spot on the whole map">📍 Where am I?</button>
+    <button id="scanBtn" title="spin once on the spot and map what the laser sees">⟳ Scan</button>
+    <button id="mapClear" title="forget the map">✕ Map</button>
+    <button id="pathsBtn">★ Saved</button>
+    <button id="drawClear">Clear</button>
+    <button id="drawStop" class="hidden">■ Stop</button>
+    <button id="drawGo" class="go" disabled>▶ Drive it</button>
+  </div>
+</div>
+
+<div id="picker" class="modal hidden">
+  <div class="box">
+    <h2>Pick Rabot</h2>
+    <p class="hint">Pair "Rabot" in your Bluetooth settings first. On PC it shows as a COM port; if there are two, try the higher number.</p>
+    <div id="pickList"></div>
+    <button id="pickCancel">Cancel</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+node_modules/
+release/
+electron_log.txt
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
